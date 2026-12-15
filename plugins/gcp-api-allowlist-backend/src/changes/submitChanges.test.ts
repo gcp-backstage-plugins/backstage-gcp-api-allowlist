@@ -563,18 +563,20 @@ ${[...on, ...off]
     );
     const body = tickets.posted.issue!.description.replace(/\u200B/g, '');
     expect(body).not.toContain('(truncated)');
-    for (const [key, all] of [
-      ['apisToEnable', on],
-      ['apisToDisable', off],
-    ] as const) {
+    const parse = (key: string): string[] => {
       const line = body.split('\n').find(l => l.startsWith(`${key}: `))!;
-      const items = JSON.parse(line.slice(key.length + 2)) as string[];
-      const last = items[items.length - 1];
-      const more = /^and (\d+) more$/.exec(last);
-      const listed = more ? items.slice(0, -1) : items;
-      expect(listed).toEqual(all.slice(0, listed.length));
-      expect(listed.length + Number(more?.[1] ?? 0)).toBe(all.length);
-    }
+      return JSON.parse(line.slice(key.length + 2)) as string[];
+    };
+    // The cut keeps the first APIs across both lists, in order (enable, then disable): the list to enable is listed
+    // whole and the list to disable is the one cut, ending with "and n more".
+    expect(parse('apisToEnable')).toEqual(on);
+    const disable = parse('apisToDisable');
+    const more = /^and (\d+) more$/.exec(disable[disable.length - 1]);
+    const listed = disable.slice(0, -1);
+    expect(more).not.toBeNull();
+    expect(listed.length).toBeGreaterThan(0);
+    expect(listed).toEqual(off.slice(0, listed.length));
+    expect(listed.length + Number(more![1])).toBe(off.length);
   });
 
   it('records no link when gcp-core gives an empty merge request URL (a provider link it would not keep)', async () => {

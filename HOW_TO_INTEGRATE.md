@@ -58,7 +58,7 @@ service account, a permission, a repository or a ticket project. Never write a c
    it lists the APIs that fit there, then "and n more"; the file change of the request always holds every API.
    `gitops.branchPrefix` is at most 100 characters, so that every branch stays under 200.
 6. **ITSM**: whether changes are recorded (Jira Data Center or Cloud, issues, webhook) and in which project.
-   A Jira or issue ticket keeps at most 8000 characters of text (gcp-core's limit): for a large batch its details list the
+   A Jira or issue ticket keeps at most 8000 characters of the request's text (gcp-core's limit, which covers the summary and the details; the facts and the link come after it): for a large batch its details list the
    APIs that fit, then "and n more" as the last item of each list; the file change of the request always holds every
    API. A webhook or a custom hook receives every API.
 
