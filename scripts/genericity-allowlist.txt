@@ -19,6 +19,7 @@ url-host  LICENSE  www.apache.org  # Apache License 2.0, verbatim text
 url-host  CODE_OF_CONDUCT.md  www.contributor-covenant.org  # Contributor Covenant, the code of conduct's source
 email  .github/workflows/harness-sync.yml  41898282+github-actions[bot]@users.noreply.github.com  # the GitHub Actions bot's noreply commit identity (ID+USERNAME@users.noreply.github.com format, docs.github.com email reference)
 url-host  README.md  img.shields.io  # README technology badges (harness README standard)
+url-host  README.md  buymeacoffee.com  # the suite's Buy Me a Coffee badge (SUITE.md §9)
 # Fixed public identifiers that are product facts, not adopter values.
 url-host  *  serviceusage.googleapis.com  # Service Usage API endpoint, the documented services.list URL (ADR 0002)
 url-host  plugins/gcp-api-allowlist-common/src/contracts/jsonSchema.ts  francoisgn.github.io  # base of the schemas' `$id`, a product constant of this project (ADR 0004)
