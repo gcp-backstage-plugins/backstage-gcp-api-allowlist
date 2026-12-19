@@ -1,20 +1,28 @@
-# backstage-gcp-api-allowlist
+<p align="center">
+  <img src="docs/assets/banner.png" width="100%" alt="GCP API allowlist, open-source plug-in for Backstage: GitOps self-service of Google Cloud APIs, with allowed, restricted, forbidden and locked tiers">
+</p>
 
-![GCP API allowlist, open-source plug-in for Backstage: GitOps self-service of Google Cloud APIs, with allowed, restricted, forbidden and locked tiers](docs/assets/banner.png)
+<h1 align="center">backstage-gcp-api-allowlist</h1>
 
-[![CI](https://github.com/gcp-backstage-plugins/backstage-gcp-api-allowlist/actions/workflows/ci.yml/badge.svg)](https://github.com/gcp-backstage-plugins/backstage-gcp-api-allowlist/actions/workflows/ci.yml)
-![Backstage](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2Fgcp-backstage-plugins%2Fbackstage-gcp-api-allowlist%2Fmaster%2Fbackstage.json&query=%24.version&label=Backstage&color=9BF0E1&logo=backstage&logoColor=black)
-![TypeScript](https://img.shields.io/badge/TypeScript-plugin_code-3178C6?logo=typescript&logoColor=white)
-![Google Cloud](https://img.shields.io/badge/Google_Cloud-Service_Usage-1E8E3E?logo=googlecloud&logoColor=white)
-![Status](https://img.shields.io/badge/status-pre--alpha-orange)
-![AGENTS.md](https://img.shields.io/badge/AGENTS.md-any_agent-111111)
-[![License](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
-[![Contributions welcome](https://img.shields.io/badge/contributions-welcome-brightgreen)](CONTRIBUTING.md)
-[![Buy Me a Coffee](https://img.shields.io/badge/Buy%20Me%20a%20Coffee-francoisgn-FFDD00?logo=buymeacoffee&logoColor=black)](https://buymeacoffee.com/francoisgn)
+<p align="center">
+  <strong>A Backstage plugin for governed, GitOps-driven self-service of Google Cloud APIs.</strong><br>
+  <sub>allowlist catalog · per-project switchboard · GitOps merge requests · exception workflow · drift monitor</sub>
+</p>
 
-> **A Backstage plugin for governed, GitOps-driven self-service of Google Cloud APIs.** Platform and security teams
-> keep a catalog of APIs by tier in Git; developers flip approved APIs on and off for their projects; every change is
-> a merge request to your infrastructure-as-code, recorded in your ticketing tool.
+<p align="center"><sub>license <a href="LICENSE">Apache-2.0</a></sub></p>
+
+<p align="center">
+  <a href="https://github.com/gcp-backstage-plugins/backstage-gcp-api-allowlist/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/gcp-backstage-plugins/backstage-gcp-api-allowlist/actions/workflows/ci.yml/badge.svg"></a>
+  <a href="backstage.json"><img alt="Backstage" src="https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2Fgcp-backstage-plugins%2Fbackstage-gcp-api-allowlist%2Fmaster%2Fbackstage.json&amp;query=%24.version&amp;label=Backstage&amp;color=9BF0E1&amp;logo=backstage&amp;logoColor=black"></a>
+  <a href="tsconfig.json"><img alt="TypeScript" src="https://img.shields.io/badge/TypeScript-plugin_code-3178C6?logo=typescript&amp;logoColor=white"></a>
+  <a href="docs/iam-permissions.md"><img alt="Google Cloud" src="https://img.shields.io/badge/Google_Cloud-Service_Usage-1E8E3E?logo=googlecloud&amp;logoColor=white"></a>
+  <a href="docs/LOTS.md"><img alt="Status" src="https://img.shields.io/badge/status-pre--alpha-orange"></a>
+  <a href="AGENTS.md"><img alt="AGENTS.md" src="https://img.shields.io/badge/AGENTS.md-any_agent-111111"></a>
+  <a href="LICENSE"><img alt="License" src="https://img.shields.io/badge/license-Apache--2.0-blue"></a>
+</p>
+
+> [!IMPORTANT]
+> Pre-alpha, LOT-001 in review. See [Progress](#progress).
 
 **TL;DR**: letting developers enable any Google Cloud API is a security and cost risk; asking the platform team for
 each one is slow. This plugin sits in between: a declarative **allowlist catalog** (allowed, restricted, forbidden,
@@ -41,24 +49,12 @@ from a pipeline: the pipeline the forge reports is the one before the merge). A 
 APIs. Statuses are refreshed only when somebody opens the project's change history (every 30 s while it is open and a
 request is still moving): no background job refreshes them yet ([ADR 0007](docs/adr/0007-merged-change-request-status.md)).
 
-## Architecture
+## How it works
 
 ![Planned architecture (nothing shipped yet): the allowlist catalog in the adopter's Git feeds the backend plugin (catalog sync, REST v1, drift job, permissions), which uses the pure engines (merge, drift, diff, patchers) of the common and node packages, stores requests, exceptions, drift and audit in PostgreSQL, and serves the frontend plugin; below, the Service Usage API is read through the gcp-core service, which also opens merge or pull requests in the adopter's IaC repository and records tickets in the optional ITSM](docs/diagrams/architecture.svg)
 
 <!-- Source: docs/diagrams/architecture.json → `python3 .harness/scripts/diagrams-render.py` → .excalidraw (scene,
      editable on excalidraw.com, Excalifont) and .svg. Commit the three files together. -->
-
-## Repository structure
-
-| Path | What it holds |
-|---|---|
-| `plugins/gcp-api-allowlist` | Frontend plugin (new frontend system, legacy export) |
-| `plugins/gcp-api-allowlist-backend` | Backend plugin (New Backend System), `config.d.ts` |
-| `plugins/gcp-api-allowlist-common` | Contracts (Zod), permissions, pure engines |
-| `plugins/gcp-api-allowlist-node` | Patcher contract, extension point, built-in patchers |
-| `schemas/` | Public JSON Schema of the catalog, with valid and invalid examples |
-| `templates/` | Adopter kit: app-config, wiring, Terraform IAM, GitLab and GitHub CI |
-| `docs/` | Spec, ADRs, decisions, lot plan, IAM permissions, diagrams |
 
 ## Progress
 
@@ -91,6 +87,36 @@ bash scripts/local-check.sh        # the repository checks, the same as CI
 No `yarn` launcher? Run `node .yarn/releases/yarn-4.13.0.cjs` in its place. To see how the plugin is configured,
 read [`templates/app-config.example.yaml`](templates/app-config.example.yaml); the catalog format is
 [`schemas/api-allowlist-catalog.schema.json`](schemas/api-allowlist-catalog.schema.json).
+
+## Source map
+
+What is in the repository today (the plan is [docs/LOTS.md](docs/LOTS.md)).
+
+<!-- readme:begin sitemap -->
+```text
+README.md           — this page
+AGENTS.md           — rules for coding agents, including those integrating the plugin
+HOW_TO_INTEGRATE.md — the adopter playbook, for humans and agents: inspect, configure, wire, verify, report upstream
+CLAUDE.md           — entry point for Claude Code: imports AGENTS.md and the Belayline essentials
+CONTRIBUTING.md     — how to contribute: issue, branch, checks, draft PR, review
+CODE_OF_CONDUCT.md  — participation rules
+SECURITY.md         — how to report a vulnerability privately
+docs/               — spec, ADRs, operator decisions, lot plan, IAM permissions, diagrams
+plugins/            — the four packages: gcp-api-allowlist (frontend), -backend, -common (contracts, pure engines), -node (patcher contract, built-in patchers)
+schemas/            — public JSON Schema of the catalog, with valid and invalid examples
+templates/          — adopter kit: app-config example, wiring, Terraform IAM, GitLab and GitHub CI
+LICENSE             — Apache-2.0
+NOTICE              — attribution notice
+backstage.json      — the Backstage release the workspace is pinned to
+package.json        — yarn workspace root and its scripts
+tsconfig.json       — shared TypeScript configuration
+yarn.lock           — pinned dependency tree
+scripts/            — local-check.sh (the CI replay), genericity guard, generated-file and import-boundary checks
+.github/            — CI and harness workflows, issue and PR templates, labels, repository settings
+.harness/           — vendored Belayline harness (do not edit)
+.claude/            — agents and skills of the harness for Claude Code
+```
+<!-- readme:end sitemap -->
 
 ## Part of the suite
 
