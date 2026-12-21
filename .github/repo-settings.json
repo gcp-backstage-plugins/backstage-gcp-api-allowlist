@@ -2,7 +2,8 @@
   "$comment": "Repository settings, applied on merge by the `settings` job of harness.yml (secret REPO_ADMIN_TOKEN). Project file: adapt it, then change it by PR, never by hand in Settings. Add the required checks (job names) once the CI is stable: CI-BUDGET.md \u00a74.",
   "repository": {
     "description": "Backstage plugin for governed GitOps self-service of Google Cloud APIs: an allowlist catalog (allowed, restricted, forbidden, locked), per-project switchboard, GitLab MR / GitHub PR to Terraform, exception approvals, drift detection, ITSM audit, KPIs. API whitelisting done right. Apache-2.0.",
-    "delete_branch_on_merge": true
+    "delete_branch_on_merge": true,
+    "homepage": ""
   },
   "topics": [
     "backstage",
@@ -11,18 +12,14 @@
     "gcp",
     "service-usage",
     "api-allowlist",
-    "api-whitelist",
     "gitops",
     "terraform",
     "platform-engineering",
     "internal-developer-platform",
     "self-service",
     "governance",
-    "compliance",
     "drift-detection",
     "finops",
-    "gitlab",
-    "github",
     "typescript"
   ],
   "rulesets": [
