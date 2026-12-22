@@ -5,7 +5,8 @@
 # configured in gcp-core and read from environment variables (${VAR}), never written in a file.
 gcpApiAllowlist:
   # Shadow mode (SUITE.md §5): merge requests and ITSM tickets are logged and audited as `shadow_skip`, not sent.
-  # Keep `true` until a dry run on real projects looks right.
+  # Keep `true` until a dry run on real projects looks right. Going live also needs `gcpCore.shadowMode: false`
+  # (default true): the plugin stays in shadow mode while either switch is on.
   shadowMode: true
   # Deterministic simulated Service Usage, GitOps and ITSM: zero cloud, for local development and demos.
   simulated: false
