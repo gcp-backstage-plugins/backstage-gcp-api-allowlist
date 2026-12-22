@@ -99,7 +99,9 @@ The backend needs:
 - **PostgreSQL** as the Backstage database: the jobs take PostgreSQL advisory locks (gcp-core `withAdvisoryLock`),
   so SQLite is not supported. The plugin creates its tables at start (`api_*`, `api_allowlist_knex_migrations`).
 - **The software catalog backend**: the signed-in user's e-mail and groups come from the `User` and `Group`
-  entities (`spec.profile.email`), through gcp-core's identity resolver.
+  entities (`spec.profile.email`), through gcp-core's identity resolver. Each `User` entity needs its own address:
+  gcp-core refuses ambiguous user resolution (`UNAUTHENTICATED`) when more than one `User` entity carries the signed-in
+  user's e-mail.
 - **A registered patcher**: `gitops.patcher` names a built-in patcher or one added by a backend module (above); an
   unknown id stops the backend at start with the key to fix. Without `gitops.targetRepoUrl`, "Apply via GitOps"
   answers `CONFIG_INVALID`.
@@ -118,7 +120,12 @@ The backend needs:
    switchboard by category. A user with `read` only sees disabled switches with the reason.
 4. In shadow mode, stage a toggle on a test project and apply: the audit log shows `shadow_skip` with the exact diff
    that would have been committed. Review the diff with the IaC owner.
-5. Only then set `shadowMode: false` (an operator decision) and repeat with one real request. The backend refuses to
+5. Only then set `shadowMode: false` (an operator decision) and repeat with one real request. Set
+   `gcpCore.shadowMode: false` at the same time: it is `true` by default, even without a `gcpCore` block, and the plugin
+   stays in shadow mode while either switch is on. **Upgrade note** (gcp-core 0.2.0): gcp-core's switch now also covers
+   the writes of its Google clients. This plugin only reads through them, so its behaviour does not change; another
+   plugin or module of the same backend that writes through them needs `gcpCore.shadowMode: false` to go live (see
+   gcp-core's `HOW_TO_INTEGRATE.md`). The backend refuses to
    start with shadow mode off while a writer is simulated (`gcpApiAllowlist.simulated`, a simulated gcp-core GitOps
    provider, or a simulated gcp-core ITSM when changes are recorded): configure the real providers first.
 
