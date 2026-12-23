@@ -27,7 +27,15 @@ const serviceRows = () =>
     .map(r => r.getAttribute('data-service'));
 
 const rowOf = (name: string) =>
-  screen.getByRole('row', { name: new RegExp(name) });
+  screen
+    .getAllByRole('row')
+    .find(r => r.querySelector('strong')?.textContent === name) as HTMLElement;
+
+/** Picks an option of one of the filters. */
+function choose(label: string, option: string) {
+  fireEvent.click(screen.getByRole('button', { name: new RegExp(label) }));
+  fireEvent.click(screen.getByRole('option', { name: option }));
+}
 
 describe('Switchboard', () => {
   it('groups the APIs by category, uncataloged APIs last', () => {
@@ -70,7 +78,8 @@ describe('Switchboard', () => {
     renderBoard({ rows: rows({ canToggle: false }) });
     const toggle = screen.getByRole('switch', { name: 'BigQuery API' });
     expect(toggle).toBeDisabled();
-    expect(toggle).toHaveAttribute(
+    // The tooltip is on the switch's wrapper: the library's switch takes no title.
+    expect(toggle.closest('[title]')).toHaveAttribute(
       'title',
       expect.stringContaining('read access'),
     );
@@ -85,7 +94,7 @@ describe('Switchboard', () => {
 
   it('gives every switchboard table its column headers', () => {
     renderBoard();
-    const table = screen.getAllByRole('table')[0];
+    const table = screen.getAllByRole('grid')[0];
     expect(
       within(table)
         .getAllByRole('columnheader')
@@ -210,7 +219,7 @@ describe('Switchboard', () => {
     fireEvent.change(screen.getByLabelText('Search'), {
       target: { value: 'aiplatform' },
     });
-    expect(screen.getByRole('row', { name: /Vertex AI API/ })).toBeVisible();
+    expect(rowOf('Vertex AI API')).toBeVisible();
   });
 
   it.each([
@@ -233,8 +242,16 @@ describe('Switchboard', () => {
     ],
   ])('filters by %s = %s', (label, value, expected) => {
     renderBoard();
-    fireEvent.change(screen.getByLabelText(label), { target: { value } });
+    choose(label, value);
     expect(serviceRows()).toEqual(expected);
+  });
+
+  it('shows every API again when a filter goes back to "All"', () => {
+    renderBoard();
+    const all = serviceRows();
+    choose('Tier', 'forbidden');
+    choose('Tier', 'All');
+    expect(serviceRows()).toEqual(all);
   });
 
   it('says so when no API matches the filters', () => {

@@ -5,12 +5,24 @@ import type {
   HistoryItem,
 } from '@gcp-backstage/backstage-plugin-gcp-api-allowlist-common';
 import {
+  Box,
+  Cell,
+  Column,
+  Flex,
+  Link as BuiLink,
+  Row,
+  TableBody,
+  TableHeader,
+  TableRoot,
+  Text,
+} from '@backstage/ui';
+import {
   EmptyState,
   RagStatus,
   StatusChip,
 } from '@gcp-backstage/backstage-plugin-gcp-core-react';
 import { gcpApiAllowlistApiRef } from '../api/AllowlistClient';
-import { ErrorPanel, httpsUrl, MUTED } from './shared';
+import { ErrorPanel, httpsUrl, WRAPPED } from './shared';
 
 /** Refresh interval of the history while a request is still moving (merge request, pipeline, approval). */
 export const HISTORY_REFRESH_MS = 30_000;
@@ -57,9 +69,9 @@ function Link(props: { href?: string; children: string }) {
   const href = httpsUrl(props.href);
   if (!href) return null;
   return (
-    <a href={href} target="_blank" rel="noreferrer noopener">
+    <BuiLink href={href} target="_blank" rel="noreferrer noopener">
       {props.children}
-    </a>
+    </BuiLink>
   );
 }
 
@@ -125,7 +137,13 @@ export function ChangeHistory(props: {
       />
     );
   }
-  if (!items) return <p>Loading the change history…</p>;
+  if (!items) {
+    return (
+      <Text as="p" aria-busy="true">
+        Loading the change history…
+      </Text>
+    );
+  }
   if (items.length === 0) {
     return (
       <EmptyState
@@ -135,51 +153,73 @@ export function ChangeHistory(props: {
     );
   }
   return (
-    <table style={{ width: '100%', borderCollapse: 'collapse' }}>
-      <thead>
-        <tr>
-          <th scope="col">Date</th>
-          <th scope="col">By</th>
-          <th scope="col">APIs</th>
-          <th scope="col">Reason</th>
-          <th scope="col">Status</th>
-          <th scope="col">Links</th>
-        </tr>
-      </thead>
-      <tbody>
-        {items.map(item => (
-          <tr key={item.id} style={{ borderBottom: `1px solid ${MUTED}` }}>
-            <td>{formatUtc(item.createdAt)}</td>
-            <td>
-              {item.actorEmail}
-              {item.kind === 'EXCEPTION' && <div>exception request</div>}
-            </td>
-            <td>
-              {item.apisToEnable.map(s => (
-                <div key={`+${s}`}>+{s}</div>
-              ))}
-              {item.apisToDisable.map(s => (
-                <div key={`-${s}`}>-{s}</div>
-              ))}
-            </td>
-            {/* Shown here only: the merge request description does not carry the requester's text. */}
-            <td style={{ whiteSpace: 'pre-wrap' }}>{item.justification}</td>
-            <td>
-              <StatusChip
-                status={COLOUR[item.gitopsStatus] ?? 'grey'}
-                label={label(item.gitopsStatus)}
-              />
-            </td>
-            <td style={{ display: 'flex', gap: 8 }}>
-              <Link href={item.mrUrl}>MR/PR</Link>
-              <Link href={item.pipelineUrl}>Pipeline</Link>
-              {item.itsmTicketKey && (
-                <Link href={item.itsmTicketUrl}>{item.itsmTicketKey}</Link>
-              )}
-            </td>
-          </tr>
-        ))}
-      </tbody>
-    </table>
+    <Box style={{ overflowX: 'auto' }}>
+      <TableRoot aria-label="Change history" style={{ tableLayout: 'auto' }}>
+        <TableHeader>
+          {['Date', 'By', 'APIs', 'Reason', 'Status', 'Links'].map((h, i) => (
+            <Column key={h} id={h} isRowHeader={i === 1}>
+              {h}
+            </Column>
+          ))}
+        </TableHeader>
+        <TableBody>
+          {items.map(item => (
+            <Row key={item.id} id={item.id}>
+              <Cell>
+                <Text style={{ whiteSpace: 'nowrap' }}>
+                  {formatUtc(item.createdAt)}
+                </Text>
+              </Cell>
+              <Cell>
+                <Text as="div">{item.actorEmail}</Text>
+                {item.kind === 'EXCEPTION' && (
+                  <Text as="div">exception request</Text>
+                )}
+              </Cell>
+              <Cell>
+                {item.apisToEnable.map(s => (
+                  <Text as="div" key={`+${s}`}>
+                    +{s}
+                  </Text>
+                ))}
+                {item.apisToDisable.map(s => (
+                  <Text as="div" key={`-${s}`}>
+                    -{s}
+                  </Text>
+                ))}
+              </Cell>
+              {/* Shown here only: the merge request description does not carry the requester's text. */}
+              <Cell>
+                <Box
+                  style={{
+                    ...WRAPPED,
+                    whiteSpace: 'pre-wrap',
+                    minWidth: '12rem',
+                    maxWidth: '24rem',
+                  }}
+                >
+                  <Text>{item.justification}</Text>
+                </Box>
+              </Cell>
+              <Cell>
+                <StatusChip
+                  status={COLOUR[item.gitopsStatus] ?? 'grey'}
+                  label={label(item.gitopsStatus)}
+                />
+              </Cell>
+              <Cell>
+                <Flex gap="2">
+                  <Link href={item.mrUrl}>MR/PR</Link>
+                  <Link href={item.pipelineUrl}>Pipeline</Link>
+                  {item.itsmTicketKey && (
+                    <Link href={item.itsmTicketUrl}>{item.itsmTicketKey}</Link>
+                  )}
+                </Flex>
+              </Cell>
+            </Row>
+          ))}
+        </TableBody>
+      </TableRoot>
+    </Box>
   );
 }

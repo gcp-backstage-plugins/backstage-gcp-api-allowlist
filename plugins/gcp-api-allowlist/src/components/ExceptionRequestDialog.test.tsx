@@ -39,7 +39,7 @@ describe('ExceptionRequestDialog', () => {
     const { api } = renderDialog();
     const submit = screen.getByRole('button', { name: 'Submit request' });
     expect(submit).toBeDisabled();
-    fireEvent.change(screen.getByLabelText('Justification'), {
+    fireEvent.change(screen.getByRole('textbox', { name: 'Justification' }), {
       target: { value: '   ' },
     });
     expect(submit).toBeDisabled();
@@ -53,7 +53,7 @@ describe('ExceptionRequestDialog', () => {
     };
     const api = mockApi({ requestException: jest.fn(async () => created) });
     const { onRequested } = renderDialog(api);
-    fireEvent.change(screen.getByLabelText('Justification'), {
+    fireEvent.change(screen.getByRole('textbox', { name: 'Justification' }), {
       target: { value: 'Gemini models, 200/month, internal data' },
     });
     fireEvent.click(screen.getByRole('button', { name: 'Submit request' }));
@@ -75,7 +75,7 @@ describe('ExceptionRequestDialog', () => {
       }),
     });
     const { onRequested } = renderDialog(api);
-    fireEvent.change(screen.getByLabelText('Justification'), {
+    fireEvent.change(screen.getByRole('textbox', { name: 'Justification' }), {
       target: { value: 'why' },
     });
     fireEvent.click(screen.getByRole('button', { name: 'Submit request' }));
@@ -89,11 +89,11 @@ describe('ExceptionRequestDialog', () => {
 describe('ExceptionRequestDialog keyboard', () => {
   it('keeps the focus in the justification while typing, and closes on Escape', () => {
     const { onClose } = renderDialog();
-    const field = screen.getByLabelText('Justification');
+    const field = screen.getByRole('textbox', { name: 'Justification' });
     field.focus();
     fireEvent.change(field, { target: { value: 'a' } });
     expect(field).toHaveFocus();
-    fireEvent.keyDown(document, { key: 'Escape' });
+    fireEvent.keyDown(field, { key: 'Escape' });
     expect(onClose).toHaveBeenCalled();
   });
 });

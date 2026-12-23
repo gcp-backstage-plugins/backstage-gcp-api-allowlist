@@ -1,6 +1,6 @@
 import { useState } from 'react';
-import { fireEvent, render, screen } from '@testing-library/react';
-import { Dialog } from './shared';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { ACCENT, Dialog } from './shared';
 
 function Harness() {
   const [open, setOpen] = useState(false);
@@ -10,11 +10,16 @@ function Harness() {
         Open
       </button>
       {open && (
-        <Dialog title="Review" onClose={() => setOpen(false)}>
+        <Dialog
+          title="Review"
+          onClose={() => setOpen(false)}
+          actions={
+            <button type="button" onClick={() => setOpen(false)}>
+              Last
+            </button>
+          }
+        >
           <button type="button">First</button>
-          <button type="button" onClick={() => setOpen(false)}>
-            Last
-          </button>
         </Dialog>
       )}
     </>
@@ -25,7 +30,8 @@ describe('Dialog', () => {
   it('keeps Tab and Shift+Tab inside the dialog', () => {
     render(<Harness />);
     fireEvent.click(screen.getByRole('button', { name: 'Open' }));
-    const first = screen.getByRole('button', { name: 'First' });
+    // The library's close button comes first, in the header.
+    const first = screen.getByRole('button', { name: 'Close' });
     const last = screen.getByRole('button', { name: 'Last' });
 
     last.focus();
@@ -36,16 +42,37 @@ describe('Dialog', () => {
     expect(last).toHaveFocus();
   });
 
-  it('gives the focus back to the control that opened it when it closes', () => {
+  it('gives the focus back to the control that opened it when it closes', async () => {
     render(<Harness />);
     const opener = screen.getByRole('button', { name: 'Open' });
     opener.focus();
     fireEvent.click(opener);
-    expect(screen.getByRole('dialog', { name: 'Review' })).toHaveFocus();
+    await waitFor(() =>
+      expect(screen.getByRole('dialog', { name: 'Review' })).toHaveFocus(),
+    );
 
-    fireEvent.keyDown(document, { key: 'Escape' });
+    fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
 
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-    expect(opener).toHaveFocus();
+    await waitFor(() => expect(opener).toHaveFocus());
+  });
+
+  it('stays open on a click outside, and closes with its close button', () => {
+    render(<Harness />);
+    fireEvent.click(screen.getByRole('button', { name: 'Open' }));
+    const outside = document.querySelector('.bui-DialogOverlay')!;
+    fireEvent.pointerDown(outside, { button: 0 });
+    fireEvent.pointerUp(outside, { button: 0 });
+    fireEvent.click(outside);
+    expect(screen.getByRole('dialog', { name: 'Review' })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+});
+
+describe('accent', () => {
+  it('reads the override an adopter sets, named once', () => {
+    expect(ACCENT).toBe('var(--gcp-suite-accent-gcp-api-allowlist, #1E8E3E)');
   });
 });

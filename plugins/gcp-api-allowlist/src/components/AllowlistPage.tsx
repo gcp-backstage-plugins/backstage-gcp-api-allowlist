@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState, ReactNode } from 'react';
 import { useApi } from '@backstage/core-plugin-api';
 import { useSearchParams } from 'react-router-dom';
+import { Alert, Box, Button, Flex, Link, Text } from '@backstage/ui';
 import {
   ChangeRequestView,
   diffToggleBatch,
@@ -16,7 +17,7 @@ import { BatchReviewDialog } from './BatchReviewDialog';
 import { ChangeHistory } from './ChangeHistory';
 import { ExceptionRequestDialog } from './ExceptionRequestDialog';
 import { ProjectSelector } from './ProjectSelector';
-import { ErrorPanel, httpsUrl, RADIUS } from './shared';
+import { ErrorPanel, httpsUrl, WRAPPED } from './shared';
 import { StagedToggles, Switchboard } from './Switchboard';
 
 type DialogState =
@@ -39,17 +40,19 @@ function LastChange(props: { request: ChangeRequestView }) {
     text = `Request ${request.status}`;
   }
   return (
-    <div role="status" aria-label="Last change" style={{ margin: '8px 0' }}>
-      {text}
-      {mr && !request.shadow && (
-        <>
-          {' '}
-          <a href={mr} target="_blank" rel="noreferrer noopener">
-            open it
-          </a>
-        </>
-      )}
-    </div>
+    <Box role="status" aria-label="Last change" my="2">
+      <Text as="p">
+        {text}
+        {mr && !request.shadow && (
+          <>
+            {' '}
+            <Link href={mr} target="_blank" rel="noreferrer noopener">
+              open it
+            </Link>
+          </>
+        )}
+      </Text>
+    </Box>
   );
 }
 
@@ -165,7 +168,11 @@ export function AllowlistPage() {
       />
     );
   } else if (!projects.response) {
-    body = <p>Loading your projects…</p>;
+    body = (
+      <Text as="p" aria-busy="true">
+        Loading your projects…
+      </Text>
+    );
   } else {
     body = (
       <>
@@ -195,22 +202,21 @@ export function AllowlistPage() {
   return (
     <>
       {/* A div, not a main: the Backstage app shell already has the page's main landmark. */}
-      <div aria-hidden={dialog ? true : undefined} style={{ padding: 24 }}>
-        <h1>GCP API allowlist</h1>
-        {shadowMode && (
-          <p
-            style={{
-              border: '1px solid',
-              borderRadius: RADIUS,
-              padding: 8,
-            }}
-          >
-            Dry run: nothing sent. Shadow mode is on: changes are recorded in
-            the audit log, no merge request is opened.
-          </p>
-        )}
-        {body}
-      </div>
+      <Box p={{ initial: '3', sm: '6' }}>
+        <Flex direction="column" gap="4">
+          <Text as="h1" variant="title-medium" weight="bold">
+            GCP API allowlist
+          </Text>
+          {shadowMode && (
+            <Alert
+              status="warning"
+              icon
+              title="Dry run: nothing sent. Shadow mode is on: changes are recorded in the audit log, no merge request is opened."
+            />
+          )}
+          {body}
+        </Flex>
+      </Box>
       {dialog?.kind === 'review' && projectId && (
         <BatchReviewDialog
           projectId={projectId}
@@ -260,7 +266,11 @@ function ProjectView(props: {
       />
     );
   } else if (!apis.response) {
-    board = <p>Loading the APIs of {props.projectId}…</p>;
+    board = (
+      <Text as="p" aria-busy="true" style={WRAPPED}>
+        Loading the APIs of {props.projectId}…
+      </Text>
+    );
   } else if (apis.response.status === 'unreadable') {
     board = (
       <ErrorPanel
@@ -274,9 +284,9 @@ function ProjectView(props: {
           <ErrorPanel title="No API catalog is loaded yet: only the enabled APIs are shown. Ask an admin to sync the catalog." />
         )}
         {!apis.response.canToggle && (
-          <p>
+          <Text as="p">
             You have read access to this project: changes need configure access.
-          </p>
+          </Text>
         )}
         <Switchboard
           rows={apis.response.rows}
@@ -289,42 +299,46 @@ function ProjectView(props: {
     );
   }
   return (
-    <>
+    <Flex direction="column" gap="3">
       {props.lastChange && <LastChange request={props.lastChange} />}
       {count > 0 && (
-        <section
+        <Box
+          as="section"
           aria-label="Staged changes"
+          p="2"
           style={{
             position: 'sticky',
             top: 0,
-            border: '1px solid',
-            borderRadius: RADIUS,
-            padding: 8,
-            display: 'flex',
-            gap: 12,
-            alignItems: 'center',
+            zIndex: 1,
+            background: 'var(--bui-bg-app)',
+            border: '1px solid var(--bui-border-2)',
+            borderRadius: 'var(--bui-radius-3)',
           }}
         >
-          <span>
-            +{diff.apisToEnable.length} to enable, -{diff.apisToDisable.length}{' '}
-            to disable
-          </span>
-          <button type="button" onClick={props.onReview}>
-            Review changes
-          </button>
-          <button type="button" onClick={props.onDiscard}>
-            Discard
-          </button>
-        </section>
+          <Flex gap="3" align="center" style={{ flexWrap: 'wrap' }}>
+            <Text>
+              +{diff.apisToEnable.length} to enable, -
+              {diff.apisToDisable.length} to disable
+            </Text>
+            <Button onPress={props.onReview}>Review changes</Button>
+            <Button variant="secondary" onPress={props.onDiscard}>
+              Discard
+            </Button>
+          </Flex>
+        </Box>
       )}
-      <h2>APIs</h2>
+      <Text as="h2" variant="title-small" weight="bold">
+        APIs
+      </Text>
       {board}
-      <h2>Change history</h2>
+      <Text as="h2" variant="title-small" weight="bold">
+        Change history
+      </Text>
       <ChangeHistory
         projectId={props.projectId}
         refreshKey={props.historyKey}
         onSettled={apis.reload}
       />
-    </>
+    </Flex>
   );
 }

@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { useApi } from '@backstage/core-plugin-api';
+import { Button, Flex, Text, TextAreaField } from '@backstage/ui';
 import {
   ExceptionSubmitResponse,
   MAX_REASON_LENGTH,
@@ -45,36 +46,38 @@ export function ExceptionRequestDialog(props: {
     <Dialog
       title={`Request exception: ${props.row.displayName}`}
       onClose={props.onClose}
+      actions={
+        <>
+          <Button variant="secondary" onPress={props.onClose}>
+            Cancel
+          </Button>
+          <Button isDisabled={blank || busy} onPress={submit}>
+            Submit request
+          </Button>
+        </>
+      }
     >
-      <p>
-        <code>{props.row.service}</code> is restricted: an admin approves or
-        rejects the request, then a merge request enables it.
-      </p>
-      {props.row.approvalGuidance && (
-        <p>
-          <strong>What to include:</strong> {props.row.approvalGuidance}
-        </p>
-      )}
-      <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-        Justification
-        <textarea
+      <Flex direction="column" gap="2">
+        <Text as="p">
+          <code>{props.row.service}</code> is restricted: an admin approves or
+          rejects the request, then a merge request enables it.
+        </Text>
+        {props.row.approvalGuidance && (
+          <Text as="p">
+            <strong>What to include:</strong> {props.row.approvalGuidance}
+          </Text>
+        )}
+        <TextAreaField
+          label="Justification"
           value={justification}
           maxLength={MAX_REASON_LENGTH}
-          required
-          onChange={e => setJustification(e.target.value)}
+          isRequired
+          onChange={setJustification}
         />
-      </label>
-      {error !== undefined && (
-        <ErrorPanel title="The request was not recorded" error={error} />
-      )}
-      <div style={{ display: 'flex', gap: 8, marginTop: 12 }}>
-        <button type="button" disabled={blank || busy} onClick={submit}>
-          Submit request
-        </button>
-        <button type="button" onClick={props.onClose}>
-          Cancel
-        </button>
-      </div>
+        {error !== undefined && (
+          <ErrorPanel title="The request was not recorded" error={error} />
+        )}
+      </Flex>
     </Dialog>
   );
 }

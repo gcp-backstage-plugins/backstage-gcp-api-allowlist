@@ -94,6 +94,24 @@ Add the packages to the backend and the app (`templates/backend-wiring.ts`, `tem
 grant the permissions `gcp.apiallowlist.project.read`, `gcp.apiallowlist.project.toggle` and
 `gcp.apiallowlist.admin.manage` in the organisation's permission policy. Stop and ask who is an admin.
 
+**Screens.** The frontend is built on [`@backstage/ui`](https://ui.backstage.io), a peer dependency (`^0.20.0`, the
+version of Backstage 1.57.4): the app provides the one copy. An app created with `@backstage/create-app` for that
+release already has the two lines below; an older or hand-made app adds them, otherwise the screens render without
+colours or spacing:
+
+```jsonc
+// packages/app/package.json
+"dependencies": { "@backstage/ui": "^0.20.0" }
+```
+
+```ts
+// packages/app/src/index.tsx: the design tokens and base styles, once, for the whole app
+import '@backstage/ui/css/styles.css';
+```
+
+The app's theme sets light or dark. `--gcp-suite-accent-gcp-api-allowlist` changes the border of the selected
+project.
+
 The backend needs:
 
 - **PostgreSQL** as the Backstage database: the jobs take PostgreSQL advisory locks (gcp-core `withAdvisoryLock`),
