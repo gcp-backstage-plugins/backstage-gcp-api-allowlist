@@ -118,7 +118,8 @@ install (a commit of `master`, or the one of the pull request you were asked to 
 
 1. In the **root** `package.json`, add these lines to `resolutions` (keep yours). The packages refer to each other by
    version numbers that no registry has; without these lines `yarn install` fails on the first missing one. The
-   gcp-core commit must be the one of the root `package.json` of this repository at `<sha>`:
+   gcp-core commit must be the one of the root `package.json` of this repository at `<sha>` (with several plugins of
+   the suite, install commits that pin the same one):
 
 ```json
   "resolutions": {
@@ -151,6 +152,7 @@ install (a commit of `master`, or the one of the pull request you were asked to 
    ```ts
    backend.add(import('@gcp-backstage/backstage-plugin-gcp-core-backend'));
    backend.add(import('@gcp-backstage/backstage-plugin-gcp-api-allowlist-backend'));
+   // gcp-core-backend: once, also when another plugin of the suite already asked for it
    ```
 
    The frontend needs no code when `app.packages` is `all`, else see
@@ -167,7 +169,23 @@ install (a commit of `master`, or the one of the pull request you were asked to 
 | `yarn install`: `Packing … failed`, and in the log file Yarn names, `Node … does not satisfy …` | Install and build with a Node of the range above |
 | `yarn install`: `Packing … failed`, and in that log, `prepack-git: the build of … failed` | The errors are above that line; check the commit you pinned passed CI |
 
-**To try it without cloud access**: TBD
+**To try it without cloud access**: use PostgreSQL (`backend.database.client: pg`; a new application comes with
+SQLite, which the plugin does not support), copy `schemas/examples/valid/catalog.minimal.yaml` of this repository to
+`examples/apis/allowlist.yaml` in your application, and configure:
+
+```yaml
+gcpApiAllowlist:
+  shadowMode: true
+  simulated: true
+  catalog:
+    source: local
+    filePath: ../../examples/apis/allowlist.yaml # relative to packages/backend
+```
+
+The page is at `/gcp-api-allowlist` and lists simulated projects once the signed-in user's `User` entity has
+`spec.profile.email`; with guest sign-in, also set `auth.providers.guest.userEntityRef` to that entity (the guest of a
+new application is `user:default/guest` in `examples/org.yaml`, with no e-mail). The health route says `degraded`
+(`catalog: missing`) until the first catalog sync (Phase 6).
 
 **Outputs**: `yarn.lock` pins the commit. **Stop and ask the operator if**: the build machines cannot reach
 `github.com`, or company policy forbids dependencies built at install time.
