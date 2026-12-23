@@ -6,6 +6,8 @@ const SAFE_SEGMENT = /^(?!\.\.?$)[A-Za-z0-9._-]+$/;
 /**
  * Fills `{projectId}` and `{environment}` in a file path template (`gcpApiAllowlist.gitops.filePathTemplate`),
  * refusing any value that could leave the intended folder.
+ *
+ * @public
  */
 export function fillPathTemplate(
   template: string,

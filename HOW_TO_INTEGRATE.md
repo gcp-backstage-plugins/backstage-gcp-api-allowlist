@@ -41,6 +41,19 @@ service account, a permission, a repository or a ticket project. Never write a c
    pattern (with `{projectId}` and `{environment}`), the format (Terraform `.tfvars`, YAML, JSON) and the list's
    name. If no built-in patcher fits (`tfvars-list`, `yaml-list`, `json-list`), stop: a custom patcher is a backend
    module (`templates/backend-wiring.ts`), and the gap is reported upstream first (Phase 7).
+
+   If some file names differ from what the path pattern gives (a random suffix on a folder, for instance), list those
+   projects in `gitops.projectFiles`, project id to file path; every other project keeps `filePathTemplate`. Stop and
+   ask the owner of the IaC repository for each entry: never derive a file name from a project id. The rules:
+
+   - an entry wins over the template, and over the path of a custom patcher; `{projectId}` and `{environment}` are
+     replaced as in the template;
+   - each path is relative to the repository, without `.`, `..`, empty segment, backslash or control character, and two
+     entries cannot name one file: the backend refuses to start, naming the keys;
+   - a change to a project whose file is mapped to another project is refused (`iac-file-shared`), nothing is written,
+     and the backend log names both projects. The `{environment}` of another project's entry counts as any environment;
+   - a mapped file that is missing or empty fails the change (`iac-file-missing`, `iac-file-empty`);
+   - an entry whose project id matches no project has no effect: check the spelling of each id.
 5. **Git and pipeline**: which branch receives requests, whether the pipeline applies on merge, whether auto-merge
    is allowed for the `allowed` tier. Stop and ask before enabling `autoMergeAllowedTier`; today it only logs a warning
    and merge requests wait for review (ADR 0006, #34). The identity gcp-core's GitOps provider uses opens branches
