@@ -106,6 +106,72 @@ The backend needs:
   unknown id stops the backend at start with the key to fix. Without `gitops.targetRepoUrl`, "Apply via GitOps"
   answers `CONFIG_INVALID`.
 
+### Install from GitHub
+
+The packages are not on npm yet: your application takes them from this repository, pinned to a commit (SUITE.md §2,
+[how gcp-core does it](https://github.com/gcp-backstage-plugins/backstage-gcp-core/blob/master/docs/adr/0004-distribution-as-git-dependency.md)).
+Yarn clones the repository, installs it and builds each package, once per commit.
+
+**Inputs**: an application on **Yarn 4** (what `@backstage/create-app` makes) and **Node `^24.15.0 || ^26.13.0`**;
+`git`, and access to `github.com` from the machines that install; `<sha>`, the full commit of this repository you
+install (a commit of `master`, or the one of the pull request you were asked to try).
+
+1. In the **root** `package.json`, add these lines to `resolutions` (keep yours). The packages refer to each other by
+   version numbers that no registry has; without these lines `yarn install` fails on the first missing one. The
+   gcp-core commit must be the one of the root `package.json` of this repository at `<sha>`:
+
+```json
+  "resolutions": {
+    "@gcp-backstage/backstage-plugin-gcp-core-common": "git+https://github.com/gcp-backstage-plugins/backstage-gcp-core.git#workspace=@gcp-backstage/backstage-plugin-gcp-core-common&commit=4be78d5482e9d2a5581987c169142bd70a92b006",
+    "@gcp-backstage/backstage-plugin-gcp-core-node": "git+https://github.com/gcp-backstage-plugins/backstage-gcp-core.git#workspace=@gcp-backstage/backstage-plugin-gcp-core-node&commit=4be78d5482e9d2a5581987c169142bd70a92b006",
+    "@gcp-backstage/backstage-plugin-gcp-core-react": "git+https://github.com/gcp-backstage-plugins/backstage-gcp-core.git#workspace=@gcp-backstage/backstage-plugin-gcp-core-react&commit=4be78d5482e9d2a5581987c169142bd70a92b006",
+    "@gcp-backstage/backstage-plugin-gcp-core-backend": "git+https://github.com/gcp-backstage-plugins/backstage-gcp-core.git#workspace=@gcp-backstage/backstage-plugin-gcp-core-backend&commit=4be78d5482e9d2a5581987c169142bd70a92b006",
+    "@gcp-backstage/backstage-plugin-gcp-api-allowlist": "git+https://github.com/gcp-backstage-plugins/backstage-gcp-api-allowlist.git#workspace=@gcp-backstage/backstage-plugin-gcp-api-allowlist&commit=<sha>",
+    "@gcp-backstage/backstage-plugin-gcp-api-allowlist-backend": "git+https://github.com/gcp-backstage-plugins/backstage-gcp-api-allowlist.git#workspace=@gcp-backstage/backstage-plugin-gcp-api-allowlist-backend&commit=<sha>",
+    "@gcp-backstage/backstage-plugin-gcp-api-allowlist-common": "git+https://github.com/gcp-backstage-plugins/backstage-gcp-api-allowlist.git#workspace=@gcp-backstage/backstage-plugin-gcp-api-allowlist-common&commit=<sha>",
+    "@gcp-backstage/backstage-plugin-gcp-api-allowlist-node": "git+https://github.com/gcp-backstage-plugins/backstage-gcp-api-allowlist.git#workspace=@gcp-backstage/backstage-plugin-gcp-api-allowlist-node&commit=<sha>"
+  }
+```
+
+2. In `packages/backend/package.json`, add to `dependencies`:
+
+```json
+    "@gcp-backstage/backstage-plugin-gcp-core-backend": "git+https://github.com/gcp-backstage-plugins/backstage-gcp-core.git#workspace=@gcp-backstage/backstage-plugin-gcp-core-backend&commit=4be78d5482e9d2a5581987c169142bd70a92b006",
+    "@gcp-backstage/backstage-plugin-gcp-api-allowlist-backend": "git+https://github.com/gcp-backstage-plugins/backstage-gcp-api-allowlist.git#workspace=@gcp-backstage/backstage-plugin-gcp-api-allowlist-backend&commit=<sha>"
+```
+
+3. In `packages/app/package.json`, add to `dependencies`:
+
+```json
+    "@gcp-backstage/backstage-plugin-gcp-api-allowlist": "git+https://github.com/gcp-backstage-plugins/backstage-gcp-api-allowlist.git#workspace=@gcp-backstage/backstage-plugin-gcp-api-allowlist&commit=<sha>"
+```
+
+4. Wire the backend, in `packages/backend/src/index.ts` (a dependency alone loads nothing there):
+
+   ```ts
+   backend.add(import('@gcp-backstage/backstage-plugin-gcp-core-backend'));
+   backend.add(import('@gcp-backstage/backstage-plugin-gcp-api-allowlist-backend'));
+   ```
+
+   The frontend needs no code when `app.packages` is `all`, else see
+   [`templates/frontend-wiring.tsx`](templates/frontend-wiring.tsx).
+5. From the root: `yarn install`, then `yarn tsc`, `yarn build:all` and `yarn start`. Commit the `package.json` files
+   and `yarn.lock`; a CI that runs `yarn install --immutable` then installs the same commit.
+
+**To move to a newer commit**: replace `<sha>` in every line above, copy the gcp-core lines of this repository's root
+`package.json` at the new commit (and give `gcp-core-backend` the same one), run `yarn install`; database migrations run when the backend starts.
+
+| What you see | What to do |
+| --- | --- |
+| `yarn install`: a `@gcp-backstage/…` package is not found on the registry (`404`) | A line of step 1 is missing: add the one for the package the message names |
+| `yarn install`: `Packing … failed`, and in the log file Yarn names, `Node … does not satisfy …` | Install and build with a Node of the range above |
+| `yarn install`: `Packing … failed`, and in that log, `prepack-git: the build of … failed` | The errors are above that line; check the commit you pinned passed CI |
+
+**To try it without cloud access**: TBD
+
+**Outputs**: `yarn.lock` pins the commit. **Stop and ask the operator if**: the build machines cannot reach
+`github.com`, or company policy forbids dependencies built at install time.
+
 ## Phase 6. Verify
 
 1. `GET /api/gcp-api-allowlist/v1/health` answers `"status": "ok"`, with `shadowMode`, the `modes` in use and one code
