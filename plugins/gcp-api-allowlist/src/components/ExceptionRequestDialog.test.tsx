@@ -1,9 +1,19 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from '@testing-library/react';
 import { TestApiProvider } from '@backstage/test-utils';
 import {
   AllowlistApiError,
   gcpApiAllowlistApiRef,
 } from '../api/AllowlistClient';
+import {
+  pressKey,
+  pressWhilePending,
+} from '../__testUtils__/pressWhilePending';
 import { mockApi, request, rows, ID_A } from '../testing/fixtures';
 import { ExceptionRequestDialog } from './ExceptionRequestDialog';
 
@@ -90,10 +100,25 @@ describe('ExceptionRequestDialog keyboard', () => {
   it('keeps the focus in the justification while typing, and closes on Escape', () => {
     const { onClose } = renderDialog();
     const field = screen.getByRole('textbox', { name: 'Justification' });
-    field.focus();
+    act(() => field.focus());
     fireEvent.change(field, { target: { value: 'a' } });
     expect(field).toHaveFocus();
-    fireEvent.keyDown(field, { key: 'Escape' });
+    pressKey('Escape');
+    expect(onClose).toHaveBeenCalled();
+  });
+
+  it('keeps the focus on the submit button while the call runs: one submit, and Escape closes', async () => {
+    const api = mockApi();
+    const { onClose } = renderDialog(api);
+    fireEvent.change(screen.getByRole('textbox', { name: 'Justification' }), {
+      target: { value: 'why' },
+    });
+    await pressWhilePending(
+      screen.getByRole('button', { name: 'Submit request' }),
+      api.requestException as jest.Mock,
+    );
+    expect(await screen.findByRole('alert')).toBeInTheDocument();
+    pressKey('Escape');
     expect(onClose).toHaveBeenCalled();
   });
 });

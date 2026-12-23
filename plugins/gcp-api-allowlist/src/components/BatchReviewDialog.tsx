@@ -98,7 +98,7 @@ export function BatchReviewDialog(props: {
           <Button variant="secondary" onPress={props.onClose}>
             Cancel
           </Button>
-          <Button isDisabled={!diff.ok || busy} onPress={apply}>
+          <Button isDisabled={!diff.ok} isPending={busy} onPress={apply}>
             Apply via GitOps
           </Button>
         </>

@@ -38,6 +38,18 @@ function choose(label: string, option: string) {
 }
 
 describe('Switchboard', () => {
+  // The secondary colour is under 4.5:1 on a hovered row, in both themes.
+  it('keeps the text of the table rows in the primary colour', () => {
+    renderBoard();
+    const cells = screen
+      .getAllByRole('row')
+      .filter(r => r.hasAttribute('data-service'));
+    expect(cells.length).toBeGreaterThan(0);
+    for (const row of cells) {
+      expect(row.querySelector('[data-color="secondary"]')).toBeNull();
+    }
+  });
+
   it('groups the APIs by category, uncataloged APIs last', () => {
     renderBoard();
     expect(

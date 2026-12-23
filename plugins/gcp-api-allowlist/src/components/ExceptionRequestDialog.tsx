@@ -51,7 +51,7 @@ export function ExceptionRequestDialog(props: {
           <Button variant="secondary" onPress={props.onClose}>
             Cancel
           </Button>
-          <Button isDisabled={blank || busy} onPress={submit}>
+          <Button isDisabled={blank} isPending={busy} onPress={submit}>
             Submit request
           </Button>
         </>

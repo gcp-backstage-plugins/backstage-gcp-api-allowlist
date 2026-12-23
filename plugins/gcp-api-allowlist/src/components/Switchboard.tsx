@@ -101,7 +101,7 @@ function Control(props: {
   // A disabled control cannot take the focus, so a title alone is out of keyboard reach: the reason is text.
   const reason = (shown: boolean) =>
     shown && why ? (
-      <Text as="div" id={whyId} variant="body-small" color="secondary">
+      <Text as="div" id={whyId} variant="body-small">
         {why}
       </Text>
     ) : null;
@@ -352,7 +352,7 @@ export function Switchboard(props: {
                             <Text as="div">{row.description}</Text>
                           )}
                           {row.dependencies.length > 0 && (
-                            <Text as="div" color="secondary">
+                            <Text as="div" variant="body-small">
                               Depends on {row.dependencies.join(', ')}
                             </Text>
                           )}
@@ -400,7 +400,7 @@ export function Switchboard(props: {
                         {staged !== undefined && <Text> staged</Text>}
                       </Cell>
                       <Cell>
-                        <Flex direction="column" align="end" gap="1">
+                        <Flex direction="column" align="start" gap="1">
                           <Control
                             row={row}
                             staged={staged}
