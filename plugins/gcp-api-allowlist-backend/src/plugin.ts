@@ -38,6 +38,7 @@ import {
 import { createHistoryTracker } from './changes/history';
 import { createDatabaseLedger } from './changes/ledger';
 import { createExceptionRequester } from './changes/requestException';
+import { hasOwnFile, suspectProjectKeys } from './changes/projectFiles';
 import { ChangeLock, createChangeSubmitter } from './changes/submitChanges';
 import { changeSubmitterSettings, readAllowlistConfig } from './config';
 import { runLockedJob } from './database/jobs';
@@ -117,6 +118,15 @@ export const gcpApiAllowlistPlugin = createBackendPlugin({
             `${GCP_API_ALLOWLIST_CONFIG_ROOT} is not configured: the plugin starts and does nothing until the section exists`,
           );
           return;
+        }
+
+        const suspects = suspectProjectKeys(settings.gitops.projectFiles ?? {});
+        if (suspects.length > 0) {
+          logger.warn(
+            `${GCP_API_ALLOWLIST_CONFIG_ROOT}.gitops.projectFiles: not a project id, so the entry is likely never used: ${suspects
+              .map(key => JSON.stringify(key))
+              .join(', ')}`,
+          );
         }
 
         const shadowMode =
@@ -292,13 +302,10 @@ export const gcpApiAllowlistPlugin = createBackendPlugin({
         const builtInPatcher = !customPatchers.has(patcherId);
         const autoMergeEnvironments =
           deps.gcpCore.settings.gitopsAutoMergeEnvironments ?? [];
-        // A file per project: a path shared by several is never merged unread.
-        const perProjectFile =
-          settings.gitops.filePathTemplate.includes('{projectId}');
         if (autoMergeOn) {
-          if (!builtInPatcher || !perProjectFile) {
+          if (!builtInPatcher) {
             logger.warn(
-              `${GCP_API_ALLOWLIST_CONFIG_ROOT}.gitops.autoMergeAllowedTier has no effect: it needs a built-in patcher and {projectId} in gitops.filePathTemplate`,
+              `${GCP_API_ALLOWLIST_CONFIG_ROOT}.gitops.autoMergeAllowedTier has no effect: it needs a built-in patcher`,
             );
           } else if (autoMergeEnvironments.length === 0) {
             logger.warn(
@@ -315,6 +322,8 @@ export const gcpApiAllowlistPlugin = createBackendPlugin({
               audit,
               logger,
               patcher,
+              // A custom patcher's message may quote the file: only a built-in one is passed to the user.
+              patchMessageIsSafe: !customPatchers.has(patcherId),
               lock,
               ledger,
               confirmCatalogs: () => catalogSync.confirm(),
@@ -367,11 +376,21 @@ export const gcpApiAllowlistPlugin = createBackendPlugin({
             shadowMode,
             ...(autoMergeOn
               ? {
-                  autoMergePossible: (environment: string | undefined) =>
+                  autoMergePossible: (
+                    projectId: string,
+                    environment: string | undefined,
+                  ) =>
                     builtInPatcher &&
-                    perProjectFile &&
                     environment !== undefined &&
-                    autoMergeEnvironments.includes(environment),
+                    autoMergeEnvironments.includes(environment) &&
+                    hasOwnFile(
+                      patcher,
+                      new Map(
+                        Object.entries(settings.gitops.projectFiles ?? {}),
+                      ),
+                      projectId,
+                      environment,
+                    ),
                 }
               : {}),
             catalog: () => catalogSync.current(),

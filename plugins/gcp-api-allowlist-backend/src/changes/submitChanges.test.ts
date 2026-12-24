@@ -61,6 +61,9 @@ function setup(
     catalog?: LoadedCatalog;
     /** APIs enabled on the project besides the locked one (the simulated Service Usage). */
     enabled?: string[];
+    patchMessageIsSafe?: boolean;
+    /** `gitops.projectFiles`. */
+    projectFiles?: Record<string, string>;
   } = {},
 ) {
   const projectId = options.projectId ?? PROJECT_A;
@@ -109,6 +112,9 @@ function setup(
     now: () => NOW,
   });
   const submitter = createChangeSubmitter({
+    ...(options.patchMessageIsSafe === undefined
+      ? {}
+      : { patchMessageIsSafe: options.patchMessageIsSafe }),
     reader,
     changes,
     gitops,
@@ -125,6 +131,9 @@ function setup(
       branchPrefix: 'backstage/api-allowlist',
       shadowMode: options.shadowMode ?? false,
       recordInItsm: true,
+      ...(options.projectFiles
+        ? { projectFiles: new Map(Object.entries(options.projectFiles)) }
+        : {}),
       ...(options.requestPageUrl
         ? { requestPageUrl: options.requestPageUrl }
         : {}),
@@ -140,6 +149,88 @@ const ENABLE_ALLOWED = {
   toggles: [{ service: 'allowed.googleapis.com', enable: true }],
   reason: 'needed for a feature',
 };
+
+describe('createChangeSubmitter with gitops.projectFiles', () => {
+  const submit = (context: ReturnType<typeof setup>) =>
+    context.submitter.submit(USER, PROJECT_A, ENABLE_ALLOWED, {
+      mayToggle: true,
+    });
+  const simulated = (files: Record<string, string>) =>
+    createSimulatedGitOpsProvider({ files: { [REPO]: files } });
+
+  it('patches the mapped file, not the one of the template', async () => {
+    const mapped = 'teams/dev/proj-a-x1.tfvars';
+    const gitops = simulated({ [FILE]: TFVARS, [mapped]: TFVARS });
+    const context = setup({
+      gitops,
+      projectFiles: { [PROJECT_A]: 'teams/{environment}/proj-a-x1.tfvars' },
+    });
+    await submit(context);
+    expect(gitops.requests[0].mutations.map(m => m.path)).toEqual([mapped]);
+  });
+
+  it('writes nothing when the template path is mapped to another project', async () => {
+    const gitops = simulated({ [FILE]: TFVARS });
+    const context = setup({ gitops, projectFiles: { 'proj-b': FILE } });
+    await expect(submit(context)).rejects.toMatchObject({
+      status: 422,
+      details: { reason: 'iac-file-shared' },
+    });
+    expect(gitops.requests).toHaveLength(0);
+    expect(context.changes.rows).toMatchObject([{ status: 'FAILED' }]);
+    expect(context.audit.entries).toMatchObject([
+      {
+        action: 'gcp-api-allowlist.change.failed',
+        details: { reason: 'iac-file-shared' },
+      },
+    ]);
+  });
+
+  it('records the mapped file in the audit entry', async () => {
+    const mapped = 'teams/dev/proj-a-x1.tfvars';
+    const context = setup({
+      gitops: simulated({ [mapped]: TFVARS }),
+      projectFiles: { [PROJECT_A]: mapped },
+    });
+    await submit(context);
+    expect(context.audit.entries.at(-1)?.details).toMatchObject({
+      file: mapped,
+    });
+  });
+
+  it.each([
+    [true, 'activate_apis is not a list'],
+    [false, undefined],
+  ])(
+    'returns why the file cannot be patched when the message is safe: %s',
+    async (safe, message) => {
+      const context = setup({
+        gitops: simulated({ [FILE]: 'activate_apis = "x"\n' }),
+        patchMessageIsSafe: safe,
+      });
+      const error = await submit(context).catch(e => e);
+      expect(error.details).toMatchObject({ reason: 'not-a-list' });
+      expect(error.details.message).toBe(message);
+    },
+  );
+
+  it('fails as today on a mapped file that is missing', async () => {
+    const context = setup({ projectFiles: { [PROJECT_A]: 'none.tfvars' } });
+    await expect(submit(context)).rejects.toMatchObject({
+      details: { reason: 'iac-file-missing', file: 'none.tfvars' },
+    });
+  });
+
+  it('says that the project has no environment when its mapped file needs one', async () => {
+    const context = setup({
+      environment: null,
+      projectFiles: { [PROJECT_A]: '{environment}/a.tfvars' },
+    });
+    await expect(submit(context)).rejects.toMatchObject({
+      details: { reason: 'environment-missing' },
+    });
+  });
+});
 
 describe('createChangeSubmitter', () => {
   it('opens one change request with only the target file, a deterministic branch, and records it', async () => {

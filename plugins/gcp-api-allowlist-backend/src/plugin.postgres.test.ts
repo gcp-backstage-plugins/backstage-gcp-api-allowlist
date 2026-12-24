@@ -4,6 +4,10 @@ import {
   mockServices,
   startTestBackend,
 } from '@backstage/backend-test-utils';
+import {
+  coreServices,
+  createServiceFactory,
+} from '@backstage/backend-plugin-api';
 import { catalogServiceMock } from '@backstage/plugin-catalog-node/testUtils';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -13,6 +17,7 @@ import {
   createTestDatabase,
   describeWithPostgres,
 } from './database/testDatabase';
+import { AUDIT_LOG_TABLE } from './database/migrations';
 import { TEST_CATALOG_YAML } from './database/testFixtures';
 import { gcpApiAllowlistPlugin } from './plugin';
 
@@ -257,6 +262,112 @@ describeWithPostgres(
         );
         expect(refused).toHaveLength(1);
         expect(refused[0][1]).toMatchObject({ source: 'identity' });
+      } finally {
+        fs.rmSync(dir, { recursive: true, force: true });
+        await drop();
+      }
+    });
+
+    it('patches the file mapped to a project, and refuses the project whose template path it takes', async () => {
+      const { knex, drop } = await createTestDatabase();
+      const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'allowlist-'));
+      const catalogFile = path.join(dir, 'catalog.yaml');
+      fs.writeFileSync(catalogFile, TEST_CATALOG_YAML);
+      const group = (name: string) => ({
+        apiVersion: 'backstage.io/v1alpha1',
+        kind: 'Group',
+        metadata: { name, namespace: 'default' },
+        spec: {
+          type: 'team',
+          children: [],
+          profile: { email: `${name}@example.com` },
+        },
+      });
+      try {
+        const { server } = await startTestBackend({
+          features: [
+            gcpApiAllowlistPlugin,
+            mockServices.database.factory({ knex }),
+            mockServices.permissions.factory({ result: AuthorizeResult.ALLOW }),
+            mockServices.httpAuth.factory({
+              defaultCredentials: mockCredentials.user('user:default/dev'),
+            }),
+            // The groups of a signed-in user are their ownership references.
+            createServiceFactory({
+              service: coreServices.userInfo,
+              deps: {},
+              factory: () => ({
+                getUserInfo: async () => ({
+                  userEntityRef: 'user:default/dev',
+                  ownershipEntityRefs: [
+                    'group:default/team-payments',
+                    'group:default/team-search',
+                  ],
+                }),
+              }),
+            }),
+            catalogServiceMock.factory({
+              entities: [
+                group('team-payments'),
+                group('team-search'),
+                {
+                  apiVersion: 'backstage.io/v1alpha1',
+                  kind: 'User',
+                  metadata: { name: 'dev', namespace: 'default' },
+                  spec: {
+                    profile: { email: 'dev@example.com' },
+                    memberOf: [],
+                  },
+                },
+              ],
+            }),
+            mockServices.rootConfig.factory({
+              data: {
+                gcpApiAllowlist: {
+                  simulated: true,
+                  catalog: { source: 'local', filePath: catalogFile },
+                  gitops: {
+                    targetRepoUrl: 'https://git.example.com/infra/gcp',
+                    projectFiles: {
+                      'demo-payments-dev':
+                        'projects/{environment}/demo-search-dev/apis.auto.tfvars',
+                    },
+                  },
+                },
+              },
+            }),
+          ],
+        });
+        await request(server).post(
+          '/api/gcp-api-allowlist/v1/super/catalog/sync',
+        );
+        // Toggles the allowed API of a project from whatever state the simulated project has it in.
+        const change = async (projectId: string) => {
+          const base = `/api/gcp-api-allowlist/v1/projects/${projectId}`;
+          const apis = await request(server).get(`${base}/apis`);
+          const row = apis.body.rows.find(
+            (r: any) => r.service === 'allowed.googleapis.com',
+          );
+          return request(server)
+            .post(`${base}/changes`)
+            .send({
+              toggles: [
+                { service: row.service, enable: row.state !== 'ENABLED' },
+              ],
+            });
+        };
+
+        // The simulated provider holds no file: the audit log names the file that would have been patched.
+        const mapped = await change('demo-payments-dev');
+        expect(mapped.body.error.details.reason).toBe('iac-file-missing');
+        expect(JSON.stringify(await knex(AUDIT_LOG_TABLE).select())).toContain(
+          'projects/dev/demo-search-dev/apis.auto.tfvars',
+        );
+        const shared = await change('demo-search-dev');
+        expect(shared.status).toBe(422);
+        expect(shared.body.error.details).toEqual({
+          reason: 'iac-file-shared',
+        });
       } finally {
         fs.rmSync(dir, { recursive: true, force: true });
         await drop();

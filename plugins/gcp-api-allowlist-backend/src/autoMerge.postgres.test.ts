@@ -422,6 +422,36 @@ describeWithPostgres('auto-merge of allowed-tier change requests (#34)', () => {
     expect(a.forge.opened).toEqual([]);
   });
 
+  it('follows the file map of a project: its own file may merge unread, a name without its id may not', async () => {
+    const own = await started({
+      filePathTemplate: 'environments/{environment}/apis.auto.tfvars',
+      gitops: {
+        projectFiles: {
+          [ID_A]: `projects/{environment}/${ID_A}-x1/apis.tfvars`,
+        },
+      },
+    });
+    expect((await own.apis()).body.autoMerge).toEqual({ possible: true });
+    await own.send(['alpha']);
+    expect(own.forge.opened[0].autoMerge).toBe(true);
+    await own.close();
+
+    const other = await started({
+      gitops: { projectFiles: { [ID_A]: 'teams/payments.tfvars' } },
+    });
+    expect((await other.apis()).body.autoMerge).toEqual({ possible: false });
+    await notAsked(other, await other.send(['alpha']), 'shared-file');
+  });
+
+  it('keeps a refusal of the patcher a refusal: nothing is sent, with or without auto-merge', async () => {
+    const a = await started();
+    a.forge.content =
+      'activate_apis = [\n  "compute.googleapis.com", # one\n  "compute.googleapis.com", # two\n]\n';
+    const res = await a.send(['alpha']);
+    expect(res.status).toBe(409);
+    expect(a.forge.opened).toEqual([]);
+  });
+
   it('asks nothing when its own switch is off', async () => {
     const a = await started({ gitops: { autoMergeAllowedTier: false } });
     expect((await a.apis()).body.autoMerge).toBeUndefined();

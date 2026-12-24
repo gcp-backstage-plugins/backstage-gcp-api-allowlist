@@ -41,6 +41,20 @@ service account, a permission, a repository or a ticket project. Never write a c
    pattern (with `{projectId}` and `{environment}`), the format (Terraform `.tfvars`, YAML, JSON) and the list's
    name. If no built-in patcher fits (`tfvars-list`, `yaml-list`, `json-list`), stop: a custom patcher is a backend
    module (`templates/backend-wiring.ts`), and the gap is reported upstream first (Phase 7).
+
+   If some file names differ from what the path pattern gives (a random suffix on a folder, for instance), list those
+   projects in `gitops.projectFiles`, project id to file path; every other project keeps `filePathTemplate`. Stop and
+   ask the owner of the IaC repository for each entry: never derive a file name from a project id. The rules:
+
+   - an entry wins over the template, and over the path of a custom patcher; `{projectId}` and `{environment}` are
+     replaced as in the template;
+   - each path is relative to the repository, without `.`, `..`, empty segment, backslash or control character, holds no
+     other placeholder, and two entries cannot name one file: the backend refuses to start, naming the keys;
+   - a change to a project whose file is mapped to another project is refused (`iac-file-shared`), nothing is written,
+     and the backend log names both projects. The `{environment}` of another project's entry counts as any environment;
+   - a mapped file that is missing or empty fails the change (`iac-file-missing`, `iac-file-empty`);
+   - an entry whose project id matches no project has no effect: check the spelling of each id. The backend warns at
+     start about a key that no project id can be, but cannot tell that a well-formed id matches no project.
 5. **Git and pipeline**: which branch receives requests, whether the pipeline applies on merge, whether a change that
    only adds `allowed` APIs may be merged without a review (off by default; read [Auto-merge](#auto-merge-optional),
    then stop and ask before switching it on). The identity gcp-core's GitOps provider uses opens branches and requests
@@ -111,6 +125,9 @@ dotted path, so a plain name also fails the change, and writes nothing, when:
 With either kind of name, comments are never merged. Duplicate items with comments are kept as they are, or the
 change is refused: a service listed twice with comments on both can only be removed; remove one of the two lines
 in the repository to change anything else.
+
+When a built-in patcher refuses a file, the page says why (the message holds no file content), next to the reason
+code. A custom patcher's message is not shown.
 
 ## Phase 4. IAM
 
@@ -224,10 +241,13 @@ leaves the request open for a person:
   enabled; no removal, nothing `restricted`, `forbidden`, `locked` or uncatalogued;
 - the catalog, read again from its source at that moment, still says so (the active one too);
 - the project has an environment; the environment sent is the one gcp-core knows for the project;
-- the patcher is a built-in one and `filePathTemplate` contains `{projectId}` (one file per project);
+- the patcher is a built-in one, and the project's file path (from `filePathTemplate` or its `projectFiles` entry)
+  holds its project id;
 - the file change is one new line per API and nothing else. A list on one line, an unsorted list, an empty list or a
   variable that is not there yet is rewritten by the patcher: such a request waits for a review;
 - no other change request of this project is open on the provider;
+- the patcher accepts the file: what it refuses (a service listed twice with a comment on both lines, for instance)
+  stays refused, and nothing is sent;
 - shadow mode is off (in shadow mode nothing is asked).
 
 The environment check is this plugin's word: gcp-core does not compare it with the files. If the file changes between

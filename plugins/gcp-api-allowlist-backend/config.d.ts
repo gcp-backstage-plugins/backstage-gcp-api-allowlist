@@ -74,6 +74,15 @@ export interface Config {
        */
       filePathTemplate?: string;
       /**
+       * Path of the IaC file of the projects whose file name differs from what `filePathTemplate` gives, by project
+       * id; `{projectId}` and `{environment}` are replaced as in the template. An entry wins over the template and
+       * over the path of a custom patcher. Each path is relative, without `.`, `..` or empty segment, two entries
+       * cannot name one file, and there is no other placeholder: the backend refuses to start otherwise. A key that no
+       * project id can be is logged as a warning at start. A change to a project whose file is mapped to another
+       * project is refused (`iac-file-shared`).
+       */
+      projectFiles?: { [projectId: string]: string };
+      /**
        * Name of the list: the Terraform variable (`tfvars-list`), the dotted key path (`yaml-list`) or the dotted
        * JSON path (`json-list`). With `tfvars-list` a dotted path (`project.services`) names a list inside an object;
        * a path that is missing or there twice fails the change, and no block is appended.
@@ -83,7 +92,7 @@ export interface Config {
       /**
        * Ask the Git provider to merge a request that only adds `allowed` APIs, once the provider's own checks pass,
        * possibly without any review (HOW_TO_INTEGRATE.md, Auto-merge). Also needs the project's environment in
-       * `gcpCore.gitops.autoMerge.environments`, a built-in patcher and `{projectId}` in `filePathTemplate`.
+       * `gcpCore.gitops.autoMerge.environments`, a built-in patcher and a file path that holds the project id.
        * @default false
        */
       autoMergeAllowedTier?: boolean;
