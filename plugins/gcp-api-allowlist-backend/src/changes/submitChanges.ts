@@ -32,6 +32,7 @@ import {
   inertLengthBound,
   itsmSummaryMaxLength,
 } from './forgeText';
+import { resolveProjectFile, SharedProjectFileError } from './projectFiles';
 import type { ChangeLedger } from './ledger';
 import type { ProjectApiReader, UserScope } from '../projects/projectApis';
 
@@ -129,6 +130,8 @@ export interface ChangeSubmitterSettings {
    * reviewer reads the reason there. Without it, the description names the request branch only.
    */
   requestPageUrl?: string;
+  /** `gitops.projectFiles`: the file of the projects the path template does not name (see `resolveProjectFile`). */
+  projectFiles?: ReadonlyMap<string, string>;
 }
 
 const ACTION = `${GCP_API_ALLOWLIST_PLUGIN_ID}.change`;
@@ -205,7 +208,7 @@ export function changeDescription(input: {
 
 /**
  * The ids of gcp-core's built-in ITSM hooks that write the details into a ticket body capped at 8000 characters
- * (gcp-core-node `itsm/real.ts` at commit 4be78d5: Jira `jira-dc` and `jira-cloud`, `gitlab-issue`, `github-issue`).
+ * (gcp-core-node `itsm/real.ts` at commit 1c2392f: Jira `jira-dc` and `jira-cloud`, `gitlab-issue`, `github-issue`).
  */
 export const CAPPED_ITSM_HOOKS: ReadonlySet<string> = new Set([
   'jira-dc',
@@ -216,7 +219,7 @@ export const CAPPED_ITSM_HOOKS: ReadonlySet<string> = new Set([
 
 /**
  * The `details` of the ITSM event. gcp-core writes them after the summary as `Details:` then one `<key>: <JSON>` line
- * per key (gcp-core-node `itsm/real.ts`, `userText`, at commit 4be78d5) and keeps at most
+ * per key (gcp-core-node `itsm/real.ts`, `userText`, at commit 1c2392f) and keeps at most
  * {@link FORGE_DESCRIPTION_MAX_LENGTH} characters of that text once inert (`inertText` / `inertBlock`, which cut the
  * rest with a `(truncated)` marker). The APIs listed are the first ones whose text fits that bound
  * ({@link inertBlockLengthBound}, the larger of the two), then "and n more" as the last entry of the list: the file
@@ -485,11 +488,27 @@ export function createChangeSubmitter(options: {
 
     let path: string;
     try {
-      path = options.patcher.resolveTargetFilePath(
+      path = resolveProjectFile({
+        patcher: options.patcher,
+        projectFiles: settings.projectFiles ?? new Map(),
         projectId,
-        project.environment,
-      );
+        environment: project.environment,
+      });
     } catch (error) {
+      if (error instanceof SharedProjectFileError) {
+        // The other project is named to the operator only, not to the requester.
+        options.logger.warn(
+          `${GCP_API_ALLOWLIST_PLUGIN_ID}: the IaC file of project ${projectId} is mapped to project ${error.otherProjectId} (gitops.projectFiles): nothing written`,
+        );
+        return fail(
+          new UnprocessableError(
+            'the IaC file of the project is mapped to another project',
+            { reason: 'iac-file-shared' },
+          ),
+          'iac-file-shared',
+          { file: error.path },
+        );
+      }
       if (error instanceof PatchError && project.environment === undefined) {
         return fail(
           new UnprocessableError(

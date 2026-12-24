@@ -4,7 +4,6 @@ import {
   render,
   screen,
   waitFor,
-  within,
 } from '@testing-library/react';
 import { TestApiProvider } from '@backstage/test-utils';
 import { MemoryRouter, useLocation } from 'react-router-dom';
@@ -264,14 +263,12 @@ describe('AllowlistPage', () => {
         name: 'Request exception: Vertex AI API',
       }),
     );
-    fireEvent.change(screen.getByLabelText('Justification'), {
+    fireEvent.change(screen.getByRole('textbox', { name: 'Justification' }), {
       target: { value: 'models, spend, data class' },
     });
     fireEvent.click(screen.getByRole('button', { name: 'Submit request' }));
-    const row = await screen.findByRole('row', {
-      name: /Vertex AI API.*PENDING_APPROVAL/,
-    });
-    expect(within(row).getByText('PENDING_APPROVAL')).toBeInTheDocument();
+    const pending = await screen.findByText('PENDING_APPROVAL');
+    expect(pending.closest('tr')).toHaveTextContent('Vertex AI API');
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 

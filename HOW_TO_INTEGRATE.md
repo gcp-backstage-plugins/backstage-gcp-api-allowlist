@@ -41,6 +41,19 @@ service account, a permission, a repository or a ticket project. Never write a c
    pattern (with `{projectId}` and `{environment}`), the format (Terraform `.tfvars`, YAML, JSON) and the list's
    name. If no built-in patcher fits (`tfvars-list`, `yaml-list`, `json-list`), stop: a custom patcher is a backend
    module (`templates/backend-wiring.ts`), and the gap is reported upstream first (Phase 7).
+
+   If some file names differ from what the path pattern gives (a random suffix on a folder, for instance), list those
+   projects in `gitops.projectFiles`, project id to file path; every other project keeps `filePathTemplate`. Stop and
+   ask the owner of the IaC repository for each entry: never derive a file name from a project id. The rules:
+
+   - an entry wins over the template, and over the path of a custom patcher; `{projectId}` and `{environment}` are
+     replaced as in the template;
+   - each path is relative to the repository, without `.`, `..`, empty segment, backslash or control character, and two
+     entries cannot name one file: the backend refuses to start, naming the keys;
+   - a change to a project whose file is mapped to another project is refused (`iac-file-shared`), nothing is written,
+     and the backend log names both projects. The `{environment}` of another project's entry counts as any environment;
+   - a mapped file that is missing or empty fails the change (`iac-file-missing`, `iac-file-empty`);
+   - an entry whose project id matches no project has no effect: check the spelling of each id.
 5. **Git and pipeline**: which branch receives requests, whether the pipeline applies on merge, whether auto-merge
    is allowed for the `allowed` tier. Stop and ask before enabling `autoMergeAllowedTier`; today it only logs a warning
    and merge requests wait for review (ADR 0006, #34). The identity gcp-core's GitOps provider uses opens branches
@@ -81,6 +94,28 @@ service account, a permission, a repository or a ticket project. Never write a c
 Copy `templates/app-config.example.yaml` into the organisation's app-config and replace every placeholder. Keep
 `shadowMode: true`. Git and ITSM credentials live in gcp-core's configuration as `${VAR}` references.
 
+**A list inside an object.** `gitops.variableName` is the list's name, or with `tfvars-list` its dotted path. For
+
+```hcl
+project = {
+  name     = "demo"
+  services = [
+    "compute.googleapis.com", # kept with its item
+  ]
+}
+```
+
+set `variableName: project.services`. Only the list's text changes, and nothing at all when the change adds and
+removes nothing. The change fails, and nothing is written, when:
+
+- the path is not in the file, or a key on it is there twice (no block is ever appended for a dotted path);
+- an object on the path is not written as `{ ... }`, or the list not as `[ ... ]`;
+- the list holds anything but plain quoted strings (a reference, a function call, a `for` expression, an escape);
+- the file is more than `name = value` lines, or holds something the patcher cannot read safely: a key written as an
+  expression, or a heredoc or a string with a `${...}` too complex to follow.
+
+With a plain name, a variable the file does not have is still appended.
+
 ## Phase 4. IAM
 
 Apply `templates/terraform/main.tf` (or the equivalent in the organisation's IaC) for the backend identity, on the
@@ -93,6 +128,24 @@ personal account.
 Add the packages to the backend and the app (`templates/backend-wiring.ts`, `templates/frontend-wiring.tsx`), then
 grant the permissions `gcp.apiallowlist.project.read`, `gcp.apiallowlist.project.toggle` and
 `gcp.apiallowlist.admin.manage` in the organisation's permission policy. Stop and ask who is an admin.
+
+**Screens.** The frontend is built on [`@backstage/ui`](https://ui.backstage.io), a peer dependency (`^0.20.0`, the
+version of Backstage 1.57.4): the app provides the one copy. An app created with `@backstage/create-app` for that
+release already has the two lines below; an older or hand-made app adds them, otherwise the screens render without
+colours or spacing:
+
+```jsonc
+// packages/app/package.json
+"dependencies": { "@backstage/ui": "^0.20.0" }
+```
+
+```ts
+// packages/app/src/index.tsx: the design tokens and base styles, once, for the whole app
+import '@backstage/ui/css/styles.css';
+```
+
+The app's theme sets light or dark. `--gcp-suite-accent-gcp-api-allowlist` changes the border of the selected
+project.
 
 The backend needs:
 

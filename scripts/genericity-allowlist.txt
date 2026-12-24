@@ -7,6 +7,7 @@
 url-host  *  docs.cloud.google.com  # Google Cloud official documentation (current host)
 url-host  *  cloud.google.com  # Google Cloud official documentation (product pages, the spec's docsUrl example)
 url-host  *  backstage.io  # Backstage official documentation
+url-host  *  ui.backstage.io  # official documentation of Backstage UI (@backstage/ui)
 url-host  *  docs.github.com  # GitHub official documentation
 url-host  *  docs.gitlab.com  # GitLab official documentation (GitLab is a supported GitOps provider)
 url-host  *  yarnpkg.com  # Yarn official documentation
@@ -29,6 +30,7 @@ url-host  plugins/gcp-api-allowlist-common/src/contracts/jsonSchema.test.ts  jso
 url-host  docs/adr/0004-*  json-schema.org  # JSON Schema specification, cited
 url-host  *  zod.dev  # Zod official documentation (contracts library)
 url-host  plugins/gcp-api-allowlist-node/src/patchers/tfvarsList.ts  developer.hashicorp.com  # Terraform official documentation (tfvars files), cited by the tfvars-list patcher
+url-host  plugins/gcp-api-allowlist-node/src/patchers/hclPath.ts  github.com/hashicorp  # HCL native syntax specification, cited by the reader of dotted tfvars paths
 url-host  plugins/gcp-api-allowlist-node/src/patchers/yamlList.ts  eemeli.org  # official documentation of the `yaml` library (document API), cited by the yaml-list patcher
 url-host  plugins/gcp-api-allowlist-backend/src/database/migrations.ts  knexjs.org  # Knex official documentation (custom migration sources), cited by the migrations module
 url-host  .github/workflows/ci.yml  github.com/rhysd  # pinned actionlint release binary (GitHub Releases, sha256 verified), replaces the Docker Hub image

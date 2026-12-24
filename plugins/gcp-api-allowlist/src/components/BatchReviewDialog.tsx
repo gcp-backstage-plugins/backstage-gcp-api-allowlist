@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import { useApi } from '@backstage/core-plugin-api';
+import { Box, Button, Flex, Text, TextAreaField } from '@backstage/ui';
 import {
   BatchRefusalReason,
   ChangeSubmitResponse,
@@ -28,12 +29,16 @@ function NamedList(props: { name: string; items: string[] }) {
   if (props.items.length === 0) return null;
   return (
     <>
-      <h3>{props.name}</h3>
-      <ul aria-label={props.name}>
+      <Text as="h3" variant="title-x-small" weight="bold">
+        {props.name}
+      </Text>
+      <Box as="ul" aria-label={props.name} mt="0" mb="0" pl="4">
         {props.items.map(item => (
-          <li key={item}>{item}</li>
+          <li key={item}>
+            <Text>{item}</Text>
+          </li>
         ))}
-      </ul>
+      </Box>
     </>
   );
 }
@@ -85,53 +90,58 @@ export function BatchReviewDialog(props: {
   }
 
   return (
-    <Dialog title="Review changes" onClose={props.onClose}>
-      <p>
-        <strong>{diff.summary}</strong> on <code>{props.projectId}</code>
-      </p>
-      {props.shadowMode && (
-        <p>
-          Dry run: nothing sent. Shadow mode is on: the merge request is not
-          opened, the audit log records the diff.
-        </p>
-      )}
-      <NamedList name="To enable" items={diff.apisToEnable} />
-      <NamedList name="To disable" items={diff.apisToDisable} />
-      <NamedList
-        name="Refused"
-        items={diff.refusals.map(
-          r => `${r.service}: ${REFUSAL_TEXT[r.reason] ?? r.reason}`,
+    <Dialog
+      title="Review changes"
+      onClose={props.onClose}
+      actions={
+        <>
+          <Button variant="secondary" onPress={props.onClose}>
+            Cancel
+          </Button>
+          <Button isDisabled={!diff.ok} isPending={busy} onPress={apply}>
+            Apply via GitOps
+          </Button>
+        </>
+      }
+    >
+      <Flex direction="column" gap="2">
+        <Text as="p">
+          <strong>{diff.summary}</strong> on <code>{props.projectId}</code>
+        </Text>
+        {props.shadowMode && (
+          <Text as="p">
+            Dry run: nothing sent. Shadow mode is on: the merge request is not
+            opened, the audit log records the diff.
+          </Text>
         )}
-      />
-      <NamedList
-        name="Warnings"
-        items={diff.warnings.map(
-          w => `${w.service}: ${warningText(w).toLowerCase()}`,
-        )}
-      />
-      <NamedList
-        name="Already in that state"
-        items={diff.noOps.map(n => n.service)}
-      />
-      <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-        Reason (optional)
-        <textarea
+        <NamedList name="To enable" items={diff.apisToEnable} />
+        <NamedList name="To disable" items={diff.apisToDisable} />
+        <NamedList
+          name="Refused"
+          items={diff.refusals.map(
+            r => `${r.service}: ${REFUSAL_TEXT[r.reason] ?? r.reason}`,
+          )}
+        />
+        <NamedList
+          name="Warnings"
+          items={diff.warnings.map(
+            w => `${w.service}: ${warningText(w).toLowerCase()}`,
+          )}
+        />
+        <NamedList
+          name="Already in that state"
+          items={diff.noOps.map(n => n.service)}
+        />
+        <TextAreaField
+          label="Reason (optional)"
           value={reason}
           maxLength={MAX_REASON_LENGTH}
-          onChange={e => setReason(e.target.value)}
+          onChange={setReason}
         />
-      </label>
-      {error !== undefined && (
-        <ErrorPanel title="The change was not applied" error={error} />
-      )}
-      <div style={{ display: 'flex', gap: 8, marginTop: 12 }}>
-        <button type="button" disabled={!diff.ok || busy} onClick={apply}>
-          Apply via GitOps
-        </button>
-        <button type="button" onClick={props.onClose}>
-          Cancel
-        </button>
-      </div>
+        {error !== undefined && (
+          <ErrorPanel title="The change was not applied" error={error} />
+        )}
+      </Flex>
     </Dialog>
   );
 }
