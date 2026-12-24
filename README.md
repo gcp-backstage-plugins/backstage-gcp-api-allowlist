@@ -119,8 +119,9 @@ States: ⚪ to do · 🔵 in progress · 🟠 in review · 🔴 blocked · 🟢 
 
 ## Quick start
 
-**Not yet released.** Nothing is published to npm yet; when LOT-002 ships, the install commands appear here and in
-[HOW_TO_INTEGRATE.md](HOW_TO_INTEGRATE.md). What you can do today (Node `^24.15.0 || ^26.13.0`; Yarn is the
+**Not yet released**, nothing is published to npm. To try it in a Backstage app, install it from GitHub:
+[HOW_TO_INTEGRATE.md › Install from GitHub](HOW_TO_INTEGRATE.md#install-from-github).
+To work on the plugin itself (Node `^24.15.0 || ^26.13.0`; Yarn is the
 release committed in `.yarn/releases`):
 
 ```bash
