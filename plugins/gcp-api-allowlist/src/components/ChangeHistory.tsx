@@ -164,22 +164,26 @@ export function ChangeHistory(props: {
                 </Text>
               </Cell>
               <Cell>
-                <Text as="div">{item.actorEmail}</Text>
-                {item.kind === 'EXCEPTION' && (
-                  <Text as="div">exception request</Text>
-                )}
+                <Box style={{ ...WRAPPED, minWidth: '8rem' }}>
+                  <Text as="div">{item.actorEmail}</Text>
+                  {item.kind === 'EXCEPTION' && (
+                    <Text as="div">exception request</Text>
+                  )}
+                </Box>
               </Cell>
               <Cell>
-                {item.apisToEnable.map(s => (
-                  <Text as="div" key={`+${s}`}>
-                    +{s}
-                  </Text>
-                ))}
-                {item.apisToDisable.map(s => (
-                  <Text as="div" key={`-${s}`}>
-                    -{s}
-                  </Text>
-                ))}
+                <Box style={{ ...WRAPPED, minWidth: '9rem' }}>
+                  {item.apisToEnable.map(s => (
+                    <Text as="div" key={`+${s}`}>
+                      +{s}
+                    </Text>
+                  ))}
+                  {item.apisToDisable.map(s => (
+                    <Text as="div" key={`-${s}`}>
+                      -{s}
+                    </Text>
+                  ))}
+                </Box>
               </Cell>
               {/* Shown here only: the merge request description does not carry the requester's text. */}
               <Cell>
@@ -187,7 +191,7 @@ export function ChangeHistory(props: {
                   style={{
                     ...WRAPPED,
                     whiteSpace: 'pre-wrap',
-                    minWidth: '12rem',
+                    minWidth: '10rem',
                     maxWidth: '24rem',
                   }}
                 >
@@ -201,7 +205,7 @@ export function ChangeHistory(props: {
                 />
               </Cell>
               <Cell>
-                <Flex gap="2">
+                <Flex gap="2" style={{ flexWrap: 'wrap' }}>
                   <Link href={item.mrUrl}>MR/PR</Link>
                   <Link href={item.pipelineUrl}>Pipeline</Link>
                   {item.itsmTicketKey && (

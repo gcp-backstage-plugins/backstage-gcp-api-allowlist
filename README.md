@@ -46,12 +46,13 @@ an API whitelist or whitelisting tool; this project says allowlist. Status: **pr
 | Nobody knows which projects run forbidden or uncataloged APIs | **Drift** on the switchboard, computed each time a project is read: forbidden enabled, restricted without exception, locked disabled, uncataloged; a scheduled scan across projects is planned (LOT-003) |
 | Compliance and adoption are guessed | Planned (LOT-004): **KPIs and CSV exports** (compliance rate, top APIs, lead time to apply) |
 
-**Change history statuses.** `MR_OPEN` (or `PIPELINE_RUNNING`) while the merge or pull request is open; `REJECTED`
-when it was closed without merge; `MERGED` once merged, while the project's live state does not show the batch yet;
-`APPLIED` when the live Service Usage state of the project shows every API of the batch (observed, never inferred
-from a pipeline: the pipeline the forge reports is the one before the merge). A merged request no longer blocks its
-APIs. Statuses are refreshed only when somebody opens the project's change history (every 30 s while it is open and a
-request is still moving): no background job refreshes them yet ([ADR 0007](docs/adr/0007-merged-change-request-status.md)).
+**Change history statuses.** *Merge request open* (or *Pipeline running*) while the merge or pull request is open;
+*Rejected* when it was closed without merge; *Merged, not applied yet* once merged, while the project's live state does
+not show the batch yet; *Applied* when the live Service Usage state of the project shows every API of the batch
+(observed, never inferred from a pipeline: the pipeline the forge reports is the one before the merge). A merged
+request no longer blocks its APIs. Statuses are refreshed only when somebody opens the project's change history (every
+30 s while it is open and a request is still moving): no background job refreshes them yet
+([ADR 0007](docs/adr/0007-merged-change-request-status.md)).
 
 ## How it works
 
@@ -75,7 +76,8 @@ request is still moving): no background job refreshes them yet ([ADR 0007](docs/
    there: the diff goes to the audit log, the history shows a dry run, and nothing is sent.
 7. **Merge or pull request**, with shadow mode off, in your IaC repository. Your team reviews and merges it, and your
    own pipeline applies it: the plugin never enables an API itself.
-8. **Change history** follows the request: `MERGED`, then `APPLIED` once the project really shows the change.
+8. **Change history** follows the request: *Merged, not applied yet*, then *Applied* once the project really shows the
+   change.
 
 ### What it is made of
 

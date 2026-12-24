@@ -236,17 +236,24 @@ function Select(props: {
 }
 
 /**
- * The columns, with the same widths in every category table so that they line up; the first takes what is left. Below
- * the table's minimum width its box scrolls sideways.
+ * The columns, with the same widths in every category table so that they line up; the first takes what is left. The
+ * widths are shares of the table, so that it fits the 62rem that a 1280px screen leaves beside Backstage's open
+ * sidebar; below the minimum width its box scrolls sideways.
  */
 const COLUMNS = [
   { name: 'API' },
-  { name: 'Tier', width: '11rem' },
-  { name: 'State', width: '14rem' },
-  { name: 'Request', width: '13rem' },
-  { name: 'Action', width: '12rem' },
+  { name: 'Tier', width: '15%' },
+  { name: 'State', width: '19%' },
+  { name: 'Request', width: '16%' },
+  { name: 'Action', width: '27%' },
 ];
-const TABLE_STYLE = { tableLayout: 'fixed', minWidth: '66rem' } as const;
+const TABLE_STYLE = { tableLayout: 'fixed', minWidth: '38rem' } as const;
+
+/**
+ * The suite's status chip never wraps and takes no style: in these narrow columns it would spill over its neighbour.
+ */
+const WRAPPING_CHIPS = 'gcp-allowlist-wrapping-chips';
+const WRAPPING_CHIPS_CSS = `.${WRAPPING_CHIPS} [role='status'] { white-space: normal !important; height: auto !important; max-width: 100%; }`;
 
 /**
  * The categorized switchboard (spec §4.2 item 2): a switch for `allowed`, "Request exception" for `restricted`,
@@ -283,7 +290,8 @@ export function Switchboard(props: {
     props.warnings.filter(w => w.service === service);
 
   return (
-    <Flex direction="column" gap="3">
+    <Flex direction="column" gap="3" className={WRAPPING_CHIPS}>
+      <style>{WRAPPING_CHIPS_CSS}</style>
       <Flex gap="3" align="end" style={{ flexWrap: 'wrap' }}>
         <SearchField
           label="Search"
@@ -358,7 +366,6 @@ export function Switchboard(props: {
                         <Box
                           style={{
                             ...WRAPPED,
-                            minWidth: '9rem',
                             maxWidth: '28rem',
                           }}
                         >
