@@ -337,9 +337,10 @@ provider's own rules are met: **it may then be merged and applied without anybod
 
 The request is opened on the file the plugin read and decided on: gcp-core is given its version, and writes nothing if
 the file moved since (the user sends again). A GitOps provider of your own must give that `version` and honour
-`expectedVersions`; a file without a version is never merged by itself. Once the request is open, the Git provider
-merges it with what was merged since: see gcp-core's `HOW_TO_INTEGRATE.md` (What a later merge does) for what each
-provider then tests.
+`expectedVersions`, and answer a branch that already exists with `CONFLICT` and `details.reason: 'branch_exists'` (the
+only answer on which the plugin tries another branch name); a file without a version is never merged by itself. Once
+the request is open, the Git provider merges it with what was merged since: see gcp-core's `HOW_TO_INTEGRATE.md` (What
+a later merge does) for what each provider then tests.
 
 ### Second protection: a job that refuses a removal
 

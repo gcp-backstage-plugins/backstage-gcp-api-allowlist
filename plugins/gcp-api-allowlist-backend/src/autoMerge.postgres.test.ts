@@ -106,6 +106,7 @@ interface Forge {
     environment?: string;
     description: string;
     expectedVersions?: Record<string, string | null>;
+    written: string[];
   }>;
 }
 
@@ -172,6 +173,7 @@ async function start(
         environment: input.environment,
         description: input.description,
         expectedVersions: input.expectedVersions,
+        written: input.mutations.map(m => m.path),
       });
       const n = String(forge.opened.length);
       return {
@@ -523,6 +525,14 @@ describeWithPostgres('auto-merge of allowed-tier change requests (#34)', () => {
     expect(a.forge.opened[0].expectedVersions).toEqual({
       'projects/env-a/proj-a/apis.auto.tfvars': versionOf(CONTENT),
     });
+  });
+
+  it('names the version of every file it writes, without which gcp-core asks no merge', async () => {
+    const a = await started();
+    await a.send(['alpha']);
+    const [{ expectedVersions, written, autoMerge }] = a.forge.opened;
+    expect(Object.keys(expectedVersions!)).toEqual(written);
+    expect(autoMerge).toBe(true);
   });
 
   it('never asks for a file the provider gives no version of', async () => {

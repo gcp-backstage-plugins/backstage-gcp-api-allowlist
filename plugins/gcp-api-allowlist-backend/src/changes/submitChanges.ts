@@ -52,8 +52,9 @@ export type ChangeStore = Pick<
 >;
 
 /**
- * Branches tried for one submission when the provider says a branch already exists (a branch left by a request that
- * was closed, or by an attempt whose record was lost). The provider checks the branch before it writes anything, so
+ * Branches tried for one submission when the provider says a branch already exists (`CONFLICT` with
+ * `details.reason: 'branch_exists'`: a branch left by a request that was closed, or by an attempt whose record was
+ * lost). The provider checks the branch before it writes anything, so
  * trying the next name repeats no write.
  */
 export const MAX_BRANCH_ATTEMPTS = 3;
@@ -426,7 +427,11 @@ export function createChangeSubmitter(options: {
         if (reason === 'file_moved' || reason === FILE_CHANGED) {
           throw fileChanged();
         }
-        if (safeErrorSummary(error).code !== 'CONFLICT') {
+        // Only a taken branch is worth another name: any other conflict would be met again, or is not about the name.
+        if (
+          safeErrorSummary(error).code !== 'CONFLICT' ||
+          reason !== 'branch_exists'
+        ) {
           throw sanitizeProviderError(error, 'open-failed');
         }
         if (i + 1 >= MAX_BRANCH_ATTEMPTS) {
