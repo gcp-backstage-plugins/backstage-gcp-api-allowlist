@@ -122,6 +122,47 @@ describe('readAllowlistConfig', () => {
   });
 });
 
+describe('gitops.projectFiles', () => {
+  const read = (projectFiles: unknown) =>
+    readAllowlistConfig(
+      new ConfigReader({
+        gcpApiAllowlist: { gitops: { projectFiles } as never },
+      }),
+    );
+
+  it('reads the map', () => {
+    const projectFiles = { 'proj-a': 'teams/{environment}/a-x1.tfvars' };
+    expect(read(projectFiles).gitops.projectFiles).toEqual(projectFiles);
+  });
+
+  it.each<[unknown, string]>([
+    [{ 'proj-a': '../a.tfvars' }, 'gcpApiAllowlist.gitops.projectFiles.proj-a'],
+    [{ 'proj-a': 7 }, 'gcpApiAllowlist.gitops.projectFiles.proj-a'],
+    ['a.tfvars', 'gcpApiAllowlist.gitops.projectFiles'],
+    [
+      { 'proj-a': 'same.tfvars', 'proj-b': 'same.tfvars' },
+      'gcpApiAllowlist.gitops.projectFiles.proj-a, gcpApiAllowlist.gitops.projectFiles.proj-b',
+    ],
+  ])('refuses %j at start, naming the keys', (projectFiles, keys) => {
+    expect(() => read(projectFiles)).toThrow(keys);
+  });
+
+  it('is handed to the change submitter', () => {
+    const root = new ConfigReader({
+      gcpApiAllowlist: {
+        gitops: {
+          targetRepoUrl: 'https://git.example.com/platform/iac.git',
+          projectFiles: { 'proj-a': 'a.tfvars' },
+        },
+      },
+    });
+    expect(
+      changeSubmitterSettings(root, readAllowlistConfig(root), false)
+        ?.projectFiles,
+    ).toEqual(new Map([['proj-a', 'a.tfvars']]));
+  });
+});
+
 describe('boolean keys given as ${ENV_VAR} strings', () => {
   const KEYS: Array<[string, (s: AllowlistSettings) => boolean]> = [
     ['shadowMode', s => s.shadowMode],

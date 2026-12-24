@@ -74,6 +74,14 @@ export interface Config {
        */
       filePathTemplate?: string;
       /**
+       * Path of the IaC file of the projects whose file name differs from what `filePathTemplate` gives, by project
+       * id; `{projectId}` and `{environment}` are replaced as in the template. An entry wins over the template and
+       * over the path of a custom patcher. Each path is relative, without `.`, `..` or empty segment, and two entries
+       * cannot name one file: the backend refuses to start otherwise. A change to a project whose file is mapped to
+       * another project is refused (`iac-file-shared`).
+       */
+      projectFiles?: { [projectId: string]: string };
+      /**
        * Name of the list: the Terraform variable (`tfvars-list`), the dotted key path (`yaml-list`) or the dotted
        * JSON path (`json-list`).
        * @default "activate_apis"

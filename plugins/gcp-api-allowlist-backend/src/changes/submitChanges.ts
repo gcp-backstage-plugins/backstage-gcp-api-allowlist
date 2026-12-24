@@ -32,6 +32,7 @@ import {
   inertLengthBound,
   itsmSummaryMaxLength,
 } from './forgeText';
+import { resolveProjectFile, SharedProjectFileError } from './projectFiles';
 import type { ChangeLedger } from './ledger';
 import type { ProjectApiReader, UserScope } from '../projects/projectApis';
 
@@ -129,6 +130,8 @@ export interface ChangeSubmitterSettings {
    * reviewer reads the reason there. Without it, the description names the request branch only.
    */
   requestPageUrl?: string;
+  /** `gitops.projectFiles`: the file of the projects the path template does not name (see `resolveProjectFile`). */
+  projectFiles?: ReadonlyMap<string, string>;
 }
 
 const ACTION = `${GCP_API_ALLOWLIST_PLUGIN_ID}.change`;
@@ -485,11 +488,27 @@ export function createChangeSubmitter(options: {
 
     let path: string;
     try {
-      path = options.patcher.resolveTargetFilePath(
+      path = resolveProjectFile({
+        patcher: options.patcher,
+        projectFiles: settings.projectFiles ?? new Map(),
         projectId,
-        project.environment,
-      );
+        environment: project.environment,
+      });
     } catch (error) {
+      if (error instanceof SharedProjectFileError) {
+        // The other project is named to the operator only, not to the requester.
+        options.logger.warn(
+          `${GCP_API_ALLOWLIST_PLUGIN_ID}: the IaC file of project ${projectId} is mapped to project ${error.otherProjectId} (gitops.projectFiles): nothing written`,
+        );
+        return fail(
+          new UnprocessableError(
+            'the IaC file of the project is mapped to another project',
+            { reason: 'iac-file-shared' },
+          ),
+          'iac-file-shared',
+          { file: error.path },
+        );
+      }
       if (error instanceof PatchError && project.environment === undefined) {
         return fail(
           new UnprocessableError(
