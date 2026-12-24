@@ -22,6 +22,7 @@ import {
   StatusChip,
 } from '@gcp-backstage/backstage-plugin-gcp-core-react';
 import { gcpApiAllowlistApiRef } from '../api/AllowlistClient';
+import { statusLabel } from '../statusLabels';
 import { autoMergeText } from './autoMergeText';
 import { ErrorPanel, httpsUrl, WRAPPED } from './shared';
 
@@ -50,14 +51,6 @@ const COLOUR: Record<GitOpsTrackingStatus, RagStatus> = {
   UNKNOWN: 'grey',
   DRY_RUN: 'grey',
 };
-
-const LABEL: Partial<Record<GitOpsTrackingStatus, string>> = {
-  DRY_RUN: 'DRY RUN (nothing sent)',
-  MERGED: 'MERGED (apply not observed yet)',
-  APPLIED: 'APPLIED (seen in the live state)',
-};
-
-const label = (status: GitOpsTrackingStatus) => LABEL[status] ?? status;
 
 /** `2026-12-06 10:00 UTC`: the same on every browser, whatever its locale. */
 export function formatUtc(iso: string): string {
@@ -172,22 +165,26 @@ export function ChangeHistory(props: {
                 </Text>
               </Cell>
               <Cell>
-                <Text as="div">{item.actorEmail}</Text>
-                {item.kind === 'EXCEPTION' && (
-                  <Text as="div">exception request</Text>
-                )}
+                <Box style={{ ...WRAPPED, minWidth: '8rem' }}>
+                  <Text as="div">{item.actorEmail}</Text>
+                  {item.kind === 'EXCEPTION' && (
+                    <Text as="div">exception request</Text>
+                  )}
+                </Box>
               </Cell>
               <Cell>
-                {item.apisToEnable.map(s => (
-                  <Text as="div" key={`+${s}`}>
-                    +{s}
-                  </Text>
-                ))}
-                {item.apisToDisable.map(s => (
-                  <Text as="div" key={`-${s}`}>
-                    -{s}
-                  </Text>
-                ))}
+                <Box style={{ ...WRAPPED, minWidth: '9rem' }}>
+                  {item.apisToEnable.map(s => (
+                    <Text as="div" key={`+${s}`}>
+                      +{s}
+                    </Text>
+                  ))}
+                  {item.apisToDisable.map(s => (
+                    <Text as="div" key={`-${s}`}>
+                      -{s}
+                    </Text>
+                  ))}
+                </Box>
               </Cell>
               {/* Shown here only: the merge request description does not carry the requester's text. */}
               <Cell>
@@ -195,7 +192,7 @@ export function ChangeHistory(props: {
                   style={{
                     ...WRAPPED,
                     whiteSpace: 'pre-wrap',
-                    minWidth: '12rem',
+                    minWidth: '10rem',
                     maxWidth: '24rem',
                   }}
                 >
@@ -205,7 +202,7 @@ export function ChangeHistory(props: {
               <Cell>
                 <StatusChip
                   status={COLOUR[item.gitopsStatus] ?? 'grey'}
-                  label={label(item.gitopsStatus)}
+                  label={statusLabel(item.gitopsStatus)}
                 />
                 {autoMergeText(item) && (
                   <Box style={{ ...WRAPPED, maxWidth: '20rem' }}>
@@ -214,7 +211,7 @@ export function ChangeHistory(props: {
                 )}
               </Cell>
               <Cell>
-                <Flex gap="2">
+                <Flex gap="2" style={{ flexWrap: 'wrap' }}>
                   <Link href={item.mrUrl}>MR/PR</Link>
                   <Link href={item.pipelineUrl}>Pipeline</Link>
                   {item.itsmTicketKey && (
