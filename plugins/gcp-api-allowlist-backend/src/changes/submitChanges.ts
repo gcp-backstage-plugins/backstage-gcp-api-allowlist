@@ -1,7 +1,11 @@
 import type { LoggerService } from '@backstage/backend-plugin-api';
 import {
+  addsOnlyAllowedApis,
+  AutoMergeStatus,
   diffToggleBatch,
   GCP_API_ALLOWLIST_PLUGIN_ID,
+  LoadedCatalog,
+  mergeProjectApis,
   StagedToggle,
   ToggleBatchDiff,
 } from '@gcp-backstage/backstage-plugin-gcp-api-allowlist-common';
@@ -23,6 +27,7 @@ import {
 } from '@gcp-backstage/backstage-plugin-gcp-core-node';
 import { createHash } from 'node:crypto';
 import type { ChangeRequest, Stores } from '../database/stores';
+import { addsOnly, autoMergeStatus } from './autoMerge';
 import { UnprocessableError } from './errors';
 import {
   FORGE_TITLE_MAX_LENGTH,
@@ -129,7 +134,24 @@ export interface ChangeSubmitterSettings {
    * reviewer reads the reason there. Without it, the description names the request branch only.
    */
   requestPageUrl?: string;
+  /**
+   * `gitops.autoMergeAllowedTier` (#34), absent when off. `builtInPatcher`: only the files of the built-in patchers
+   * are known well enough to be merged unread.
+   */
+  autoMerge?: { builtInPatcher: boolean };
 }
+
+/** Why a change is not asked to merge by itself, as the audit log keeps it. */
+export type AutoMergeRefusal =
+  | 'custom-patcher'
+  | 'environment-unknown'
+  | 'shared-file'
+  | 'open-change'
+  | 'not-only-allowed'
+  | 'catalog-unconfirmed'
+  | 'file-change';
+
+const FILE_CHANGED = 'file-changed';
 
 const ACTION = `${GCP_API_ALLOWLIST_PLUGIN_ID}.change`;
 
@@ -154,6 +176,7 @@ export function changeDescription(input: {
   apisToDisable: readonly string[];
   branch: string;
   requestPageUrl?: string;
+  autoMerge?: boolean;
 }) {
   const where = input.requestPageUrl
     ? `${input.requestPageUrl}?project=${encodeURIComponent(input.projectId)}`
@@ -187,6 +210,9 @@ export function changeDescription(input: {
       }`,
       section('APIs to enable', input.apisToEnable),
       section('APIs to disable', input.apisToDisable),
+      input.autoMerge
+        ? 'Auto-merge requested: every API this request adds is in the allowed tier of the catalog.'
+        : '',
       `Request branch: ${input.branch}`,
       where
         ? `The requester's reason is recorded with the request in Backstage: ${where}`
@@ -354,6 +380,8 @@ export function createChangeSubmitter(options: {
   lock?: ChangeLock;
   /** Row and audit writes in one transaction (the plugin passes the database ledger). */
   ledger?: ChangeLedger;
+  /** The catalogs of this moment (`catalogSync.confirm`); without it nothing merges by itself. */
+  confirmCatalogs?: () => Promise<LoadedCatalog[] | undefined>;
 }) {
   const now = options.now ?? (() => new Date());
   const lock = options.lock ?? noLock;
@@ -372,6 +400,13 @@ export function createChangeSubmitter(options: {
       try {
         return await options.gitops.openChangeRequest(input(firstAttempt + i));
       } catch (error) {
+        // Ours, thrown while gcp-core planned the change: nothing was written.
+        if (
+          error instanceof GcpCoreError &&
+          error.details?.reason === FILE_CHANGED
+        ) {
+          throw error;
+        }
         if (safeErrorSummary(error).code !== 'CONFLICT') {
           throw sanitizeProviderError(error, 'open-failed');
         }
@@ -385,6 +420,62 @@ export function createChangeSubmitter(options: {
       }
     }
   };
+
+  /**
+   * No other change request of the project waits on the forge. One that does may merge while this one is being
+   * written, and gcp-core writes the whole file: what it added would be taken out again, unread. Asked of the
+   * forge, since the stored status is only as fresh as the last history read; before the file is read.
+   */
+  async function noOpenChange(open: readonly ChangeRequest[]) {
+    for (const change of open.filter(c => c.status === 'MR_OPEN')) {
+      if (!change.mrId) return false;
+      try {
+        const state = await options.gitops.getChangeRequestState({
+          repository: settings.repository,
+          id: change.mrId,
+          url: change.mrUrl ?? '',
+          branch: change.branch ?? '',
+        });
+        if (state !== 'merged' && state !== 'closed') return false;
+      } catch {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  /** The catalog rule (#34), on the catalogs as they are now; the live state is the one just read. */
+  async function catalogRefusal(
+    rows: Parameters<typeof addsOnlyAllowedApis>[0],
+    environment: string,
+    toggles: readonly StagedToggle[],
+  ): Promise<AutoMergeRefusal | undefined> {
+    let catalogs: LoadedCatalog[] | undefined;
+    try {
+      catalogs = await options.confirmCatalogs?.();
+    } catch {
+      catalogs = undefined;
+    }
+    if (!catalogs) return 'catalog-unconfirmed';
+    const enabledServices = rows
+      .filter(r => r.state === 'ENABLED')
+      .map(r => r.service);
+    const allowed = catalogs.every(catalog =>
+      addsOnlyAllowedApis(
+        mergeProjectApis({
+          enabledServices,
+          catalog,
+          environment,
+          exceptions: [],
+          pending: [],
+          now: now(),
+          canToggle: true,
+        }),
+        toggles,
+      ),
+    );
+    return allowed ? undefined : 'not-only-allowed';
+  }
 
   /** The duplicate check and the write run under the project lock: two identical posts give one MR and one 409. */
   async function submit(
@@ -510,6 +601,10 @@ export function createChangeSubmitter(options: {
       throw error;
     }
 
+    // Before the file is read, so that a request found merged is in it.
+    const autoMergeOn = settings.autoMerge && !settings.shadowMode;
+    const noneOpen = autoMergeOn ? await noOpenChange(open) : false;
+
     // The patch base: content and the commit that last changed it (gcp-core readFileVersion), recorded in the audit
     // so that a reviewer sees which version of the file the diff applies to.
     let before: string;
@@ -609,6 +704,39 @@ export function createChangeSubmitter(options: {
       itsmSummaryMaxLength(projectId),
       inertLengthBound,
     );
+    // Recomputed here, just before sending; the first doubt leaves the change request to a person.
+    let refusal: AutoMergeRefusal | undefined;
+    if (autoMergeOn) {
+      if (!settings.autoMerge!.builtInPatcher) refusal = 'custom-patcher';
+      else if (!project.environment) refusal = 'environment-unknown';
+      else if (!path.includes(projectId)) refusal = 'shared-file';
+      else if (!noneOpen) refusal = 'open-change';
+      else if (!addsOnly(before, after, diff.apisToEnable)) {
+        refusal = 'file-change';
+      } else {
+        refusal = await catalogRefusal(
+          live.rows,
+          project.environment,
+          batch.toggles,
+        );
+      }
+    }
+    const askAutoMerge = Boolean(autoMergeOn && !refusal);
+    // gcp-core reads the file again and writes ours over it: merged unread, that would undo what changed in between.
+    const mutation = askAutoMerge
+      ? {
+          path,
+          apply: (current: string | undefined) => {
+            if (current === before) return after;
+            throw new GcpCoreError(
+              'CONFLICT',
+              'the IaC file changed while the request was being prepared; send it again',
+              { reason: FILE_CHANGED },
+            );
+          },
+        }
+      : replaceFileMutation(path, after);
+
     // shadowWrite's audit entry is held back and written in the transaction of the row it describes.
     const held = holdAudit();
     let written;
@@ -647,12 +775,16 @@ export function createChangeSubmitter(options: {
                 apisToEnable: diff.apisToEnable,
                 apisToDisable: diff.apisToDisable,
                 branch,
+                autoMerge: askAutoMerge,
                 ...(settings.requestPageUrl
                   ? { requestPageUrl: settings.requestPageUrl }
                   : {}),
               }),
               commitMessage: title,
-              mutations: [replaceFileMutation(path, after)],
+              mutations: [mutation],
+              ...(askAutoMerge
+                ? { autoMerge: true, environment: project.environment }
+                : {}),
               actorEmail: user.email,
               // Checked by gcp-core, then kept intact in the title and description.
               projectId,
@@ -698,21 +830,61 @@ export function createChangeSubmitter(options: {
     // gcp-core gives '' when the provider's link is not an https URL it keeps (safeLink): no link then.
     const mrUrl = written.result.changeRequest?.url || undefined;
     const mrId = written.result.changeRequest?.id;
+    let autoMerge: AutoMergeStatus | undefined;
+    if (autoMergeOn) {
+      autoMerge = askAutoMerge
+        ? autoMergeStatus(written.result.autoMerge)
+        : 'not_requested';
+    }
+    // The forge's answer is a snapshot: a request it has merged is not shown as waiting.
+    let merged = autoMerge === 'already_merged';
+    if (askAutoMerge && !merged && written.result.changeRequest) {
+      try {
+        merged =
+          (await options.gitops.getChangeRequestState(
+            written.result.changeRequest,
+          )) === 'merged';
+      } catch {
+        // Unread: the history asks again.
+      }
+    }
+    const status = merged ? 'MERGED' : 'MR_OPEN';
     let row: ChangeRequest;
     try {
       row = await ledger.transaction(async tx => {
         const created = await tx.changes.create({
           ...base,
-          status: 'MR_OPEN',
+          status,
           now: now(),
         });
         await tx.changes.update(created.id, {
           branch,
           mrId,
           mrUrl,
+          autoMerge,
           now: now(),
         });
         await held.flush(tx.audit, branch);
+        if (autoMerge) {
+          await tx.audit.append({
+            actor: user.email,
+            action: `${ACTION}.auto_merge`,
+            target: projectId,
+            dryRun: false,
+            details: {
+              requestId: created.id,
+              asked: askAutoMerge,
+              ...(refusal ? { reason: refusal } : {}),
+              outcome: autoMerge,
+              merged,
+              environment: project.environment,
+              mrUrl,
+              ...(written.result.warnings?.length
+                ? { warnings: written.result.warnings }
+                : {}),
+            },
+          });
+        }
         return created;
       });
     } catch {
@@ -737,7 +909,17 @@ export function createChangeSubmitter(options: {
         mrUrl,
       );
     }
-    return { request: { ...row, branch, mrId, mrUrl, ...ticket }, diff };
+    return {
+      request: {
+        ...row,
+        branch,
+        mrId,
+        mrUrl,
+        ...(autoMerge ? { autoMerge } : {}),
+        ...ticket,
+      },
+      diff,
+    };
   }
 
   /** After the MR row: the ticket fields, or the warning audit entry, each in one transaction. */

@@ -65,6 +65,8 @@ export function createApiRouter(options: {
   /** Effective shadow mode, shown to users as a dry-run banner. */
   shadowMode: boolean;
   catalog: () => CatalogSnapshot;
+  /** Set when auto-merge is on (#34): whether a change of a project in this environment may merge by itself. */
+  autoMergePossible?: (environment: string | undefined) => boolean;
   syncCatalog: () => Promise<JobResult>;
   /** Reloads the catalog when another replica changed it (catalogSync.refresh). */
   refreshCatalog?: () => Promise<void>;
@@ -158,6 +160,13 @@ export function createApiRouter(options: {
       const body: ProjectApisResponse = {
         ...apis,
         project: toAllowlistProject(apis.project),
+        ...(apis.status === 'ok' && options.autoMergePossible
+          ? {
+              autoMerge: {
+                possible: options.autoMergePossible(apis.project.environment),
+              },
+            }
+          : {}),
       };
       res.json(body);
     }),

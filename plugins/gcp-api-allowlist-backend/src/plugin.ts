@@ -287,12 +287,24 @@ export const gcpApiAllowlistPlugin = createBackendPlugin({
           settings,
           shadowMode,
         );
-        if (settings.gitops.autoMergeAllowedTier) {
-          // gcp-core's GitOpsChangeRequestInput has no auto-merge option at the pinned commit (docs/DECISIONS.md, the
-          // LOT-002 auto-merge decision): merge requests are left for the normal review.
-          logger.warn(
-            `${GCP_API_ALLOWLIST_CONFIG_ROOT}.gitops.autoMergeAllowedTier is not supported yet: merge requests are left for review`,
-          );
+        // #34: this plugin's switch, then gcp-core's per environment (`gcpCore.gitops.autoMerge.environments`).
+        const autoMergeOn = settings.gitops.autoMergeAllowedTier && !shadowMode;
+        const builtInPatcher = !customPatchers.has(patcherId);
+        const autoMergeEnvironments =
+          deps.gcpCore.settings.gitopsAutoMergeEnvironments ?? [];
+        // A file per project: a path shared by several is never merged unread.
+        const perProjectFile =
+          settings.gitops.filePathTemplate.includes('{projectId}');
+        if (autoMergeOn) {
+          if (!builtInPatcher || !perProjectFile) {
+            logger.warn(
+              `${GCP_API_ALLOWLIST_CONFIG_ROOT}.gitops.autoMergeAllowedTier has no effect: it needs a built-in patcher and {projectId} in gitops.filePathTemplate`,
+            );
+          } else if (autoMergeEnvironments.length === 0) {
+            logger.warn(
+              `${GCP_API_ALLOWLIST_CONFIG_ROOT}.gitops.autoMergeAllowedTier has no effect: gcpCore.gitops.autoMerge.environments is empty`,
+            );
+          }
         }
         const submitter = submitterSettings
           ? createChangeSubmitter({
@@ -305,7 +317,13 @@ export const gcpApiAllowlistPlugin = createBackendPlugin({
               patcher,
               lock,
               ledger,
-              settings: submitterSettings,
+              confirmCatalogs: () => catalogSync.confirm(),
+              settings: {
+                ...submitterSettings,
+                ...(settings.gitops.autoMergeAllowedTier
+                  ? { autoMerge: { builtInPatcher } }
+                  : {}),
+              },
             })
           : {
               submit: async () => {
@@ -347,6 +365,15 @@ export const gcpApiAllowlistPlugin = createBackendPlugin({
               logger,
             }).list,
             shadowMode,
+            ...(autoMergeOn
+              ? {
+                  autoMergePossible: (environment: string | undefined) =>
+                    builtInPatcher &&
+                    perProjectFile &&
+                    environment !== undefined &&
+                    autoMergeEnvironments.includes(environment),
+                }
+              : {}),
             catalog: () => catalogSync.current(),
             syncCatalog,
             refreshCatalog: () => catalogSync.refresh(),

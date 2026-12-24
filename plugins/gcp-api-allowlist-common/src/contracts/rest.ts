@@ -73,6 +73,29 @@ export type GitOpsTrackingStatus =
   | 'UNKNOWN'
   | 'DRY_RUN';
 
+/**
+ * What became of the auto-merge of a change request (#34), when `gitops.autoMergeAllowedTier` is on. It is what was
+ * known when the request was opened; `status` says whether it is merged. `enabled`: the forge accepted to merge it
+ * once its own rules are met. `already_set`, `already_merged`: somebody else had done it. `unknown`, `not_confirmed`:
+ * it may or may not merge. `unsupported_or_blocked`: the forge did not set it. `not_allowed`: the operator's switch in
+ * gcp-core is off for the environment. `not_requested`: the change does not qualify.
+ *
+ * @public
+ */
+export const AUTO_MERGE_STATUSES = [
+  'enabled',
+  'already_set',
+  'already_merged',
+  'unknown',
+  'unsupported_or_blocked',
+  'not_allowed',
+  'not_requested',
+  'not_confirmed',
+] as const;
+
+/** @public */
+export type AutoMergeStatus = (typeof AUTO_MERGE_STATUSES)[number];
+
 /** A self-service batch or an exception request, as the REST API returns it. @public */
 export interface ChangeRequestView {
   id: string;
@@ -90,6 +113,8 @@ export interface ChangeRequestView {
   /** Merge or pull request id at the provider (MR iid, PR number). */
   mrId?: string;
   mrUrl?: string;
+  /** Absent when auto-merge is switched off, in shadow mode and on requests opened before it existed. */
+  autoMerge?: AutoMergeStatus;
   pipelineUrl?: string;
   itsmTicketKey?: string;
   itsmTicketUrl?: string;
@@ -152,6 +177,11 @@ export type ProjectApisResponse =
       canToggle: boolean;
       catalogLoaded: boolean;
       rows: MergedApiRow[];
+      /**
+       * Present when `gitops.autoMergeAllowedTier` is on and writes are live. `possible`: a change of this project
+       * that only adds `allowed` APIs may be merged without a review.
+       */
+      autoMerge?: { possible: boolean };
     }
   | {
       status: 'unreadable';

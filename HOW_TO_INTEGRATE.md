@@ -41,11 +41,11 @@ service account, a permission, a repository or a ticket project. Never write a c
    pattern (with `{projectId}` and `{environment}`), the format (Terraform `.tfvars`, YAML, JSON) and the list's
    name. If no built-in patcher fits (`tfvars-list`, `yaml-list`, `json-list`), stop: a custom patcher is a backend
    module (`templates/backend-wiring.ts`), and the gap is reported upstream first (Phase 7).
-5. **Git and pipeline**: which branch receives requests, whether the pipeline applies on merge, whether auto-merge
-   is allowed for the `allowed` tier. Stop and ask before enabling `autoMergeAllowedTier`; today it only logs a warning
-   and merge requests wait for review (ADR 0006, #34). The identity gcp-core's GitOps provider uses opens branches
-   and requests only: it must not be allowed to merge into or approve on the target branch, so that every request
-   keeps its human review. The requester's reason never reaches the Git provider: it stays in the request record and
+5. **Git and pipeline**: which branch receives requests, whether the pipeline applies on merge, whether a change that
+   only adds `allowed` APIs may be merged without a review (off by default; read [Auto-merge](#auto-merge-optional),
+   then stop and ask before switching it on). The identity gcp-core's GitOps provider uses opens branches and requests
+   only: unless auto-merge is on, it must not be allowed to merge into the target branch, and it never approves.
+   The requester's reason never reaches the Git provider: it stays in the request record and
    the audit log, behind Backstage's permissions, because a provider acts on text whatever its Markdown context
    (GitLab closes the issues a closing pattern names in a description, fenced or not). The merge or pull request
    description carries the requester, the project, the APIs, the request branch and a link to the plugin's page under
@@ -177,6 +177,93 @@ The backend needs:
    gcp-core's `HOW_TO_INTEGRATE.md`). The backend refuses to
    start with shadow mode off while a writer is simulated (`gcpApiAllowlist.simulated`, a simulated gcp-core GitOps
    provider, or a simulated gcp-core ITSM when changes are recorded): configure the real providers first.
+
+## Auto-merge (optional)
+
+Off by default. When on, a change request that only adds `allowed` APIs is set to merge by itself once the Git
+provider's own rules are met: **it may then be merged and applied without anybody reading it**.
+
+### Switch it on
+
+Three settings, all needed. Stop and ask the operator for each.
+
+```yaml
+gcpCore:
+  gitops:
+    autoMerge:
+      environments: [<env-name>]   # the project environments where a plugin may ask; empty (default): nowhere
+gcpApiAllowlist:
+  gitops:
+    autoMergeAllowedTier: true
+```
+
+and, in the Git provider, the right for gcp-core's identity to merge into the target branch (GitLab: **Allowed to
+merge** on the protected branch; GitHub: write access). That identity can then merge any request of that repository
+that the provider's rules let through: those rules are what holds it. It never approves.
+
+### What to require on the Git provider first
+
+- **GitLab** (17.11 or later): **Pipelines must succeed**, and merge request or branch pipelines (without a pipeline
+  nothing is ever merged automatically). With no required approval, nobody has to read the request. Keep approval
+  rules or code owners on every path that must be reviewed. Do not list an environment whose project uses merge trains
+  on a version before 19.1.
+- **GitHub**: **Allow auto-merge**, and a ruleset on the target branch that requires at least one approval and
+  dismisses stale approvals: a request there still waits for that approval.
+- **Recommended on both**: a required pipeline job, on requests from `gitops.branchPrefix` branches, that fails when
+  the change removes a line or touches anything but the project's API list, and that checks each added API against the
+  catalog. It holds on the provider what the plugin can only check when it sends.
+
+gcp-core's `HOW_TO_INTEGRATE.md` (GitOps auto-merge) gives the provider details.
+
+### What is asked, and when
+
+The plugin decides again on the server, when the request is sent. It asks only when all of this holds, and any doubt
+leaves the request open for a person:
+
+- every API of the batch is an addition of an `allowed` API, and so is every dependency it brings that is not already
+  enabled; no removal, nothing `restricted`, `forbidden`, `locked` or uncatalogued;
+- the catalog, read again from its source at that moment, still says so (the active one too);
+- the project has an environment; the environment sent is the one gcp-core knows for the project;
+- the patcher is a built-in one and `filePathTemplate` contains `{projectId}` (one file per project);
+- the file change is one new line per API and nothing else. A list on one line, an unsorted list, an empty list or a
+  variable that is not there yet is rewritten by the patcher: such a request waits for a review;
+- no other change request of this project is open on the provider;
+- shadow mode is off (in shadow mode nothing is asked).
+
+The environment check is this plugin's word: gcp-core does not compare it with the files. If the file changes between
+the check and the opening, nothing is opened and the user is told to send it again (`file-changed`).
+
+The page says before sending whether the change may merge by itself, and afterwards what happened: set to merge,
+already set or already merged by somebody else, not confirmed (check the request), could not be set, not allowed for
+the environment. The history keeps it, and the audit log keeps `gcp-api-allowlist.change.auto_merge` (who asked, the
+outcome, why not asked). Neither says who pressed merge: the merge request does.
+
+### What the reviewer no longer sees
+
+For such a request: the file diff, the pipeline's plan and the requester's reason may never be read before the apply.
+An apply applies the whole file: anything else waiting in it (a change merged but not applied, drift between the file
+and the project) is applied with it.
+
+### Cases
+
+- **A change request already open for the project**: the next one is not asked to merge by itself, whoever sends it.
+  Two users sending at once: one is answered `busy` and sends again; the same batch twice is refused.
+- **A tier lowered between the opening and the merge**: nothing cancels the request. The provider still merges it.
+  To stop it, cancel auto-merge or close the request on the provider; a pipeline job that reads the catalog (above)
+  stops it by itself.
+- **Not seen by the plugin**: a request on the same file that this plugin did not open, or a change that lands in the
+  seconds while the request is being written, can make the request remove lines. The pipeline job above stops it.
+- **A request whose record could not be saved** (`not-recorded`) may still merge; the plugin does not know it is open.
+
+### Try it, and switch it off
+
+On a test repository and a test project whose environment is the only one listed: with both shadow modes off, add one
+`allowed` API and check the request, its pipeline, the merge and the history. Then add an API that brings a
+non-`allowed` dependency, or remove one, and check that the request stays open.
+
+To switch it off, set `gcpApiAllowlist.gitops.autoMergeAllowedTier: false` (or empty
+`gcpCore.gitops.autoMerge.environments`) and take the merge right back. Requests already set to merge stay set:
+cancel auto-merge on the provider.
 
 ## Phase 7. Report upstream
 

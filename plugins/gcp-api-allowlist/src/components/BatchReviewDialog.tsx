@@ -53,6 +53,8 @@ export function BatchReviewDialog(props: {
   rows: MergedApiRow[];
   staged: StagedToggles;
   shadowMode: boolean;
+  /** Undefined when auto-merge is off: nothing is said. */
+  mayAutoMerge?: boolean;
   onApplied: (result: ChangeSubmitResponse) => void;
   onClose: () => void;
 }) {
@@ -112,6 +114,13 @@ export function BatchReviewDialog(props: {
           <Text as="p">
             Dry run: nothing sent. Shadow mode is on: the merge request is not
             opened, the audit log records the diff.
+          </Text>
+        )}
+        {diff.ok && props.mayAutoMerge !== undefined && (
+          <Text as="p">
+            {props.mayAutoMerge
+              ? "This change may merge by itself once the Git provider's own rules are met, possibly without anybody reviewing it."
+              : 'This change does not merge by itself: it waits for a review.'}
           </Text>
         )}
         <NamedList name="To enable" items={diff.apisToEnable} />

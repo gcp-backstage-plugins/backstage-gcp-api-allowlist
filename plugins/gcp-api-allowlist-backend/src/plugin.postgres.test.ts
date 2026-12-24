@@ -86,16 +86,14 @@ describeWithPostgres(
         expect(projects.status).toBe(200);
         expect(projects.body.items.length).toBeGreaterThan(0);
         expect(projects.body.shadowMode).toBe(true);
-        expect(logger.warn).toHaveBeenCalledWith(
-          expect.stringContaining('autoMergeAllowedTier is not supported yet'),
-        );
-
         const id = projects.body.items[0].projectId;
         const apis = await request(server).get(
           `/api/gcp-api-allowlist/v1/projects/${id}/apis`,
         );
         expect(apis.status).toBe(200);
         expect(apis.body.status).toBe('ok');
+        // Shadow mode: nothing to announce about auto-merge, even with the switch on (#34).
+        expect(apis.body.autoMerge).toBeUndefined();
         expect(
           apis.body.rows.find((r: any) => r.service === 'locked.googleapis.com')
             ?.state,

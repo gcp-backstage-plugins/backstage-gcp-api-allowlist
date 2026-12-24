@@ -21,4 +21,5 @@ Outside Google Cloud, the plugin acts through gcp-core with the credentials you 
 |---|---|---|
 | Git provider (GitLab or GitHub), catalog repository | Read | Sync the catalog file |
 | Git provider, IaC repository | Create branches, commits and merge or pull requests; read pipeline status. **Not** merge into or approve on the target branch | Propose each change; every request keeps its human review |
+| Git provider, IaC repository, **only with auto-merge on** (off by default, [HOW_TO_INTEGRATE.md](../HOW_TO_INTEGRATE.md#auto-merge-optional)) | Also merge into the target branch (never approve) | Set a request that only adds `allowed` APIs to merge by itself once the provider's rules are met |
 | ITSM (Jira Data Center or Cloud, issues, webhook) | Create and update tickets | Record who, when, project, APIs, MR/PR link |

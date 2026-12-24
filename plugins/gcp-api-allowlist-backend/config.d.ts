@@ -81,8 +81,9 @@ export interface Config {
        */
       variableName?: string;
       /**
-       * Ask the Git provider to merge the request automatically once its pipeline passes, for `allowed` APIs only.
-       * Not applied yet: gcp-core's GitOps provider has no auto-merge option; `true` logs a warning (ADR 0006).
+       * Ask the Git provider to merge a request that only adds `allowed` APIs, once the provider's own checks pass,
+       * possibly without any review (HOW_TO_INTEGRATE.md, Auto-merge). Also needs the project's environment in
+       * `gcpCore.gitops.autoMerge.environments`, a built-in patcher and `{projectId}` in `filePathTemplate`.
        * @default false
        */
       autoMergeAllowedTier?: boolean;
