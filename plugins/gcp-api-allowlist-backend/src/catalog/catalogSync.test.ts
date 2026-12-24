@@ -64,6 +64,47 @@ describe('catalog sync', () => {
     expect((await store.lastAttempt())?.status).toBe('ok');
   });
 
+  it('confirms against what another replica activated, not against what it has in memory', async () => {
+    const store = memoryStore();
+    const one = createCatalogSync({
+      source: source([TEST_CATALOG_YAML]),
+      store,
+      logger: mockServices.logger.mock(),
+      now,
+    });
+    await one.syncOnce();
+    const lowered = TEST_CATALOG_YAML.replace(
+      'tier: allowed',
+      'tier: forbidden',
+    );
+    expect(lowered).not.toBe(TEST_CATALOG_YAML);
+    await createCatalogSync({
+      source: source([lowered]),
+      store,
+      logger: mockServices.logger.mock(),
+      now: () => new Date('2026-12-06T11:00:00Z'),
+    }).syncOnce();
+
+    const confirmed = await one.confirm();
+
+    // The active catalog first: it forbids the API although this replica's source still allows it.
+    expect(confirmed![0].entries).toContainEqual(
+      expect.objectContaining({ tier: 'forbidden' }),
+    );
+    expect(confirmed![0]).toEqual((await store.loadActive())!.catalog);
+  });
+
+  it('confirms nothing while no catalog is active', async () => {
+    const sync = createCatalogSync({
+      source: source([TEST_CATALOG_YAML]),
+      store: memoryStore(),
+      logger: mockServices.logger.mock(),
+      now,
+    });
+
+    await expect(sync.confirm()).resolves.toBeUndefined();
+  });
+
   it('keeps the last known good catalog on an invalid text and alerts with the issues', async () => {
     const logger = mockServices.logger.mock();
     const store = memoryStore();

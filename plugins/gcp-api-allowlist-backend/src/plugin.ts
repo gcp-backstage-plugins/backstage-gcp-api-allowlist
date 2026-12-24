@@ -38,6 +38,7 @@ import {
 import { createHistoryTracker } from './changes/history';
 import { createDatabaseLedger } from './changes/ledger';
 import { createExceptionRequester } from './changes/requestException';
+import { AutoMergeScope, scopeRefusal } from './changes/autoMerge';
 import { hasOwnFile, suspectProjectKeys } from './changes/projectFiles';
 import { ChangeLock, createChangeSubmitter } from './changes/submitChanges';
 import { changeSubmitterSettings, readAllowlistConfig } from './config';
@@ -302,6 +303,19 @@ export const gcpApiAllowlistPlugin = createBackendPlugin({
         const builtInPatcher = !customPatchers.has(patcherId);
         const autoMergeEnvironments =
           deps.gcpCore.settings.gitopsAutoMergeEnvironments ?? [];
+        const projectFiles = new Map(
+          Object.entries(settings.gitops.projectFiles ?? {}),
+        );
+        const autoMergeScope: AutoMergeScope = {
+          builtInPatcher,
+          environments: autoMergeEnvironments,
+          ownFile: projectId =>
+            hasOwnFile(
+              projectFiles,
+              settings.gitops.filePathTemplate,
+              projectId,
+            ),
+        };
         if (autoMergeOn) {
           if (!builtInPatcher) {
             logger.warn(
@@ -330,7 +344,7 @@ export const gcpApiAllowlistPlugin = createBackendPlugin({
               settings: {
                 ...submitterSettings,
                 ...(settings.gitops.autoMergeAllowedTier
-                  ? { autoMerge: { builtInPatcher } }
+                  ? { autoMerge: autoMergeScope }
                   : {}),
               },
             })
@@ -341,6 +355,8 @@ export const gcpApiAllowlistPlugin = createBackendPlugin({
                   `${GCP_API_ALLOWLIST_CONFIG_ROOT}.gitops.targetRepoUrl is not configured`,
                 );
               },
+              // Nothing can be sent: nothing to announce.
+              preview: async () => ({}),
             };
 
         httpRouter.use(
@@ -379,18 +395,7 @@ export const gcpApiAllowlistPlugin = createBackendPlugin({
                   autoMergePossible: (
                     projectId: string,
                     environment: string | undefined,
-                  ) =>
-                    builtInPatcher &&
-                    environment !== undefined &&
-                    autoMergeEnvironments.includes(environment) &&
-                    hasOwnFile(
-                      patcher,
-                      new Map(
-                        Object.entries(settings.gitops.projectFiles ?? {}),
-                      ),
-                      projectId,
-                      environment,
-                    ),
+                  ) => !scopeRefusal(autoMergeScope, projectId, environment),
                 }
               : {}),
             catalog: () => catalogSync.current(),

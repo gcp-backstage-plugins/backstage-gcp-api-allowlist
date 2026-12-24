@@ -2,6 +2,7 @@ import type { LoggerService } from '@backstage/backend-plugin-api';
 import {
   addsOnlyAllowedApis,
   AutoMergeStatus,
+  ChangePreviewResponse,
   diffToggleBatch,
   GCP_API_ALLOWLIST_PLUGIN_ID,
   LoadedCatalog,
@@ -22,12 +23,16 @@ import {
   AuditLog,
   GcpGitOpsProvider,
   GcpItsmHook,
-  replaceFileMutation,
   shadowWrite,
 } from '@gcp-backstage/backstage-plugin-gcp-core-node';
 import { createHash } from 'node:crypto';
 import type { ChangeRequest, Stores } from '../database/stores';
-import { addsOnly, autoMergeStatus } from './autoMerge';
+import {
+  addsOnly,
+  AutoMergeScope,
+  autoMergeStatus,
+  scopeRefusal,
+} from './autoMerge';
 import { UnprocessableError } from './errors';
 import {
   FORGE_TITLE_MAX_LENGTH,
@@ -56,6 +61,8 @@ export const MAX_BRANCH_ATTEMPTS = 3;
 export interface ChangeBatch {
   toggles: StagedToggle[];
   reason?: string;
+  /** `true` when the sender was told that the change may merge by itself; else it is never asked to. */
+  autoMerge?: boolean;
 }
 
 /**
@@ -135,11 +142,8 @@ export interface ChangeSubmitterSettings {
    * reviewer reads the reason there. Without it, the description names the request branch only.
    */
   requestPageUrl?: string;
-  /**
-   * `gitops.autoMergeAllowedTier` (#34), absent when off. `builtInPatcher`: only the files of the built-in patchers
-   * are known well enough to be merged unread.
-   */
-  autoMerge?: { builtInPatcher: boolean };
+  /** `gitops.autoMergeAllowedTier` (#34), absent when off. */
+  autoMerge?: AutoMergeScope;
   /** `gitops.projectFiles`: the file of the projects the path template does not name (see `resolveProjectFile`). */
   projectFiles?: ReadonlyMap<string, string>;
 }
@@ -148,11 +152,13 @@ export interface ChangeSubmitterSettings {
 export type AutoMergeRefusal =
   | 'custom-patcher'
   | 'environment-unknown'
+  | 'environment-not-allowed'
   | 'shared-file'
   | 'open-change'
   | 'not-only-allowed'
   | 'catalog-unconfirmed'
-  | 'file-change';
+  | 'file-change'
+  | 'not-announced';
 
 const FILE_CHANGED = 'file-changed';
 
@@ -482,6 +488,124 @@ export function createChangeSubmitter(options: {
     return allowed ? undefined : 'not-only-allowed';
   }
 
+  /**
+   * Whether this change may merge by itself, on the state of this moment (#34): the same checks for the preview and
+   * for the sending. The first doubt is the answer. `noneOpen` is read by the caller before the file.
+   */
+  async function autoMergeRefusal(input: {
+    projectId: string;
+    environment: string | undefined;
+    rows: Parameters<typeof addsOnlyAllowedApis>[0];
+    toggles: readonly StagedToggle[];
+    before: string;
+    after: string;
+    apisToEnable: readonly string[];
+    noneOpen: boolean;
+  }): Promise<AutoMergeRefusal | undefined> {
+    const scope = scopeRefusal(
+      settings.autoMerge!,
+      input.projectId,
+      input.environment,
+    );
+    // An environment gcp-core does not list is told last: the outcome `not_allowed` means nothing else was wrong.
+    if (scope && scope !== 'environment-not-allowed') return scope;
+    if (!input.noneOpen) return 'open-change';
+    if (!addsOnly(input.before, input.after, input.apisToEnable)) {
+      return 'file-change';
+    }
+    return (
+      (await catalogRefusal(input.rows, input.environment!, input.toggles)) ??
+      scope
+    );
+  }
+
+  /** The live state of a project the user may change, checked as for a write. */
+  async function changeableProject(
+    user: UserScope,
+    projectId: string,
+    permissions: { mayToggle: boolean },
+  ) {
+    const live = await options.reader.getProjectApis(
+      user,
+      projectId,
+      permissions,
+    );
+    if (live.status !== 'ok') {
+      throw new GcpCoreError('CONFLICT', 'the project state cannot be read', {
+        reason: 'project-unreadable',
+      });
+    }
+    if (!live.canToggle) {
+      throw new GcpCoreError('FORBIDDEN', 'not allowed to change this project');
+    }
+    // Server side, on every write, with an explicit level: the list above may come from a cache or a wider scope.
+    await options.reader.requireAccess(user, projectId, 'configure');
+    return live;
+  }
+
+  const projectFile = (projectId: string, environment: string | undefined) =>
+    resolveProjectFile({
+      patcher: options.patcher,
+      projectFiles: settings.projectFiles ?? new Map(),
+      projectId,
+      environment,
+    });
+
+  /**
+   * What the sending of this batch would decide now about merging by itself, for the page to announce. Nothing is
+   * written; anything that cannot be read or checked announces a review.
+   */
+  async function preview(
+    user: UserScope,
+    projectId: string,
+    batch: ChangeBatch,
+    permissions: { mayToggle: boolean },
+  ): Promise<ChangePreviewResponse> {
+    const live = await changeableProject(user, projectId, permissions);
+    if (!settings.autoMerge || settings.shadowMode) return {};
+    const review = { autoMerge: { mayMerge: false } };
+    const diff = diffToggleBatch(live.rows, batch.toggles);
+    if (!diff.ok) return review;
+    const { environment } = live.project;
+    try {
+      const path = projectFile(projectId, environment);
+      const noneOpen = await noOpenChange(
+        await options.changes.listOpen(projectId),
+      );
+      const before =
+        (
+          await options.gitops.readFileVersion(
+            settings.repository,
+            path,
+            settings.targetBranch,
+          )
+        )?.content ?? '';
+      if (before.trim() === '') return review;
+      const after = options.patcher.applyPatch({
+        projectId,
+        environment,
+        currentFileContent: before,
+        apisToEnable: diff.apisToEnable,
+        apisToDisable: diff.apisToDisable,
+        actorEmail: user.email,
+      });
+      const refusal = await autoMergeRefusal({
+        projectId,
+        environment,
+        rows: live.rows,
+        toggles: batch.toggles,
+        before,
+        after,
+        apisToEnable: diff.apisToEnable,
+        noneOpen,
+      });
+      return { autoMerge: { mayMerge: !refusal } };
+    } catch {
+      // The sending reports the error; the announcement only never promises.
+      return review;
+    }
+  }
+
   /** The duplicate check and the write run under the project lock: two identical posts give one MR and one 409. */
   async function submit(
     user: UserScope,
@@ -508,21 +632,7 @@ export function createChangeSubmitter(options: {
     batch: ChangeBatch,
     permissions: { mayToggle: boolean },
   ): Promise<{ request: ChangeRequest; diff: ToggleBatchDiff }> {
-    const live = await options.reader.getProjectApis(
-      user,
-      projectId,
-      permissions,
-    );
-    if (live.status !== 'ok') {
-      throw new GcpCoreError('CONFLICT', 'the project state cannot be read', {
-        reason: 'project-unreadable',
-      });
-    }
-    if (!live.canToggle) {
-      throw new GcpCoreError('FORBIDDEN', 'not allowed to change this project');
-    }
-    // Server side, on every write, with an explicit level: the list above may come from a cache or a wider scope.
-    await options.reader.requireAccess(user, projectId, 'configure');
+    const live = await changeableProject(user, projectId, permissions);
 
     // Compared with the toggles as sent: once pending, the switchboard rows no longer offer them.
     const wantEnable = batch.toggles.filter(t => t.enable).map(t => t.service);
@@ -581,12 +691,7 @@ export function createChangeSubmitter(options: {
 
     let path: string;
     try {
-      path = resolveProjectFile({
-        patcher: options.patcher,
-        projectFiles: settings.projectFiles ?? new Map(),
-        projectId,
-        environment: project.environment,
-      });
+      path = projectFile(projectId, project.environment);
     } catch (error) {
       if (error instanceof SharedProjectFileError) {
         // The other project is named to the operator only, not to the requester.
@@ -726,38 +831,35 @@ export function createChangeSubmitter(options: {
       itsmSummaryMaxLength(projectId),
       inertLengthBound,
     );
-    // Recomputed here, just before sending; the first doubt leaves the change request to a person.
+    // Decided here again, just before sending; asked only if the sender was also told it may merge.
     let refusal: AutoMergeRefusal | undefined;
     if (autoMergeOn) {
-      if (!settings.autoMerge!.builtInPatcher) refusal = 'custom-patcher';
-      else if (!project.environment) refusal = 'environment-unknown';
-      else if (!path.includes(projectId)) refusal = 'shared-file';
-      else if (!noneOpen) refusal = 'open-change';
-      else if (!addsOnly(before, after, diff.apisToEnable)) {
-        refusal = 'file-change';
-      } else {
-        refusal = await catalogRefusal(
-          live.rows,
-          project.environment,
-          batch.toggles,
-        );
-      }
+      refusal =
+        (await autoMergeRefusal({
+          projectId,
+          environment: project.environment,
+          rows: live.rows,
+          toggles: batch.toggles,
+          before,
+          after,
+          apisToEnable: diff.apisToEnable,
+          noneOpen,
+        })) ?? (batch.autoMerge === true ? undefined : 'not-announced');
     }
     const askAutoMerge = Boolean(autoMergeOn && !refusal);
-    // gcp-core reads the file again and writes ours over it: merged unread, that would undo what changed in between.
-    const mutation = askAutoMerge
-      ? {
-          path,
-          apply: (current: string | undefined) => {
-            if (current === before) return after;
-            throw new GcpCoreError(
-              'CONFLICT',
-              'the IaC file changed while the request was being prepared; send it again',
-              { reason: FILE_CHANGED },
-            );
-          },
-        }
-      : replaceFileMutation(path, after);
+    // gcp-core reads the file again and writes ours over it: a file that moved since it was read would lose what
+    // changed. A change that lands between that read and the commit is not seen here (backstage-gcp-core#113).
+    const mutation = {
+      path,
+      apply: (current: string | undefined) => {
+        if (current === before) return after;
+        throw new GcpCoreError(
+          'CONFLICT',
+          'the IaC file changed while the request was being prepared; send it again',
+          { reason: FILE_CHANGED },
+        );
+      },
+    };
 
     // shadowWrite's audit entry is held back and written in the transaction of the row it describes.
     const held = holdAudit();
@@ -854,9 +956,14 @@ export function createChangeSubmitter(options: {
     const mrId = written.result.changeRequest?.id;
     let autoMerge: AutoMergeStatus | undefined;
     if (autoMergeOn) {
-      autoMerge = askAutoMerge
-        ? autoMergeStatus(written.result.autoMerge)
-        : 'not_requested';
+      if (askAutoMerge) {
+        autoMerge = autoMergeStatus(written.result.autoMerge);
+      } else {
+        autoMerge =
+          refusal === 'environment-not-allowed'
+            ? 'not_allowed'
+            : 'not_requested';
+      }
     }
     // The forge's answer is a snapshot: a request it has merged is not shown as waiting.
     let merged = autoMerge === 'already_merged';
@@ -1000,7 +1107,7 @@ export function createChangeSubmitter(options: {
     return ticket;
   }
 
-  return { submit };
+  return { submit, preview };
 }
 
 export type ChangeSubmitter = ReturnType<typeof createChangeSubmitter>;

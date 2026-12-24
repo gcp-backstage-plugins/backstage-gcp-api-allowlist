@@ -57,6 +57,11 @@ describe('addsOnly', () => {
       `${base.slice(0, -2)}  "a.googleapis.com",\n  "a.googleapis.com",\n]\n`,
     ],
     [
+      'the end of the file is gone',
+      base,
+      'activate_apis = [\n  "compute.googleapis.com",\n  "a.googleapis.com",',
+    ],
+    [
       'the line endings change',
       base,
       'activate_apis = [\r\n  "a.googleapis.com",\r\n  "compute.googleapis.com",\r\n]\r\n',

@@ -3,7 +3,6 @@ import { useApi } from '@backstage/core-plugin-api';
 import { useSearchParams } from 'react-router-dom';
 import { Alert, Box, Button, Flex, Link, Text } from '@backstage/ui';
 import {
-  addsOnlyAllowedApis,
   ChangeRequestView,
   diffToggleBatch,
   MergedApiRow,
@@ -230,12 +229,9 @@ export function AllowlistPage() {
           rows={rows}
           staged={staged}
           shadowMode={shadowMode}
-          mayAutoMerge={
-            apis.response?.status === 'ok' && apis.response.autoMerge
-              ? apis.response.autoMerge.possible &&
-                !rows.some(r => r.pendingStatus === 'MR_OPEN') &&
-                addsOnlyAllowedApis(rows, toggles)
-              : undefined
+          autoMerge={
+            apis.response?.status === 'ok' &&
+            apis.response.autoMerge !== undefined
           }
           onApplied={result => {
             setStaged({});

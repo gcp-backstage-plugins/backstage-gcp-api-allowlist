@@ -50,6 +50,8 @@ service account, a permission, a repository or a ticket project. Never write a c
      replaced as in the template;
    - each path is relative to the repository, without `.`, `..`, empty segment, backslash or control character, holds no
      other placeholder, and two entries cannot name one file: the backend refuses to start, naming the keys;
+   - an entry means that this file belongs to this project only: auto-merge trusts it
+     ([Auto-merge](#auto-merge-optional)), so never list a file that other projects use;
    - a change to a project whose file is mapped to another project is refused (`iac-file-shared`), nothing is written,
      and the backend log names both projects. The `{environment}` of another project's entry counts as any environment;
    - a mapped file that is missing or empty fails the change (`iac-file-missing`, `iac-file-empty`);
@@ -216,15 +218,16 @@ install (a commit of `master`, or the one of the pull request you were asked to 
 
 1. In the **root** `package.json`, add these lines to `resolutions` (keep yours). The packages refer to each other by
    version numbers that no registry has; without these lines `yarn install` fails on the first missing one. The
-   gcp-core commit must be the one of the root `package.json` of this repository at `<sha>` (with several plugins of
-   the suite, install commits that pin the same one):
+   gcp-core commit must be the one of the root `package.json` of this repository at `<sha>`. With several plugins of
+   the suite whose commits pin different gcp-core commits, use the newest of those gcp-core commits on every gcp-core
+   line:
 
 ```json
   "resolutions": {
-    "@gcp-backstage/backstage-plugin-gcp-core-common": "git+https://github.com/gcp-backstage-plugins/backstage-gcp-core.git#workspace=@gcp-backstage/backstage-plugin-gcp-core-common&commit=1c2392f817414ce90439ce665e1d963b814e9332",
-    "@gcp-backstage/backstage-plugin-gcp-core-node": "git+https://github.com/gcp-backstage-plugins/backstage-gcp-core.git#workspace=@gcp-backstage/backstage-plugin-gcp-core-node&commit=1c2392f817414ce90439ce665e1d963b814e9332",
-    "@gcp-backstage/backstage-plugin-gcp-core-react": "git+https://github.com/gcp-backstage-plugins/backstage-gcp-core.git#workspace=@gcp-backstage/backstage-plugin-gcp-core-react&commit=1c2392f817414ce90439ce665e1d963b814e9332",
-    "@gcp-backstage/backstage-plugin-gcp-core-backend": "git+https://github.com/gcp-backstage-plugins/backstage-gcp-core.git#workspace=@gcp-backstage/backstage-plugin-gcp-core-backend&commit=1c2392f817414ce90439ce665e1d963b814e9332",
+    "@gcp-backstage/backstage-plugin-gcp-core-common": "git+https://github.com/gcp-backstage-plugins/backstage-gcp-core.git#workspace=@gcp-backstage/backstage-plugin-gcp-core-common&commit=a43f899015a24df5118ed06e0dcec5948cd3acba",
+    "@gcp-backstage/backstage-plugin-gcp-core-node": "git+https://github.com/gcp-backstage-plugins/backstage-gcp-core.git#workspace=@gcp-backstage/backstage-plugin-gcp-core-node&commit=a43f899015a24df5118ed06e0dcec5948cd3acba",
+    "@gcp-backstage/backstage-plugin-gcp-core-react": "git+https://github.com/gcp-backstage-plugins/backstage-gcp-core.git#workspace=@gcp-backstage/backstage-plugin-gcp-core-react&commit=a43f899015a24df5118ed06e0dcec5948cd3acba",
+    "@gcp-backstage/backstage-plugin-gcp-core-backend": "git+https://github.com/gcp-backstage-plugins/backstage-gcp-core.git#workspace=@gcp-backstage/backstage-plugin-gcp-core-backend&commit=a43f899015a24df5118ed06e0dcec5948cd3acba",
     "@gcp-backstage/backstage-plugin-gcp-api-allowlist": "git+https://github.com/gcp-backstage-plugins/backstage-gcp-api-allowlist.git#workspace=@gcp-backstage/backstage-plugin-gcp-api-allowlist&commit=<sha>",
     "@gcp-backstage/backstage-plugin-gcp-api-allowlist-backend": "git+https://github.com/gcp-backstage-plugins/backstage-gcp-api-allowlist.git#workspace=@gcp-backstage/backstage-plugin-gcp-api-allowlist-backend&commit=<sha>",
     "@gcp-backstage/backstage-plugin-gcp-api-allowlist-common": "git+https://github.com/gcp-backstage-plugins/backstage-gcp-api-allowlist.git#workspace=@gcp-backstage/backstage-plugin-gcp-api-allowlist-common&commit=<sha>",
@@ -235,7 +238,7 @@ install (a commit of `master`, or the one of the pull request you were asked to 
 2. In `packages/backend/package.json`, add to `dependencies`:
 
 ```json
-    "@gcp-backstage/backstage-plugin-gcp-core-backend": "git+https://github.com/gcp-backstage-plugins/backstage-gcp-core.git#workspace=@gcp-backstage/backstage-plugin-gcp-core-backend&commit=1c2392f817414ce90439ce665e1d963b814e9332",
+    "@gcp-backstage/backstage-plugin-gcp-core-backend": "git+https://github.com/gcp-backstage-plugins/backstage-gcp-core.git#workspace=@gcp-backstage/backstage-plugin-gcp-core-backend&commit=a43f899015a24df5118ed06e0dcec5948cd3acba",
     "@gcp-backstage/backstage-plugin-gcp-api-allowlist-backend": "git+https://github.com/gcp-backstage-plugins/backstage-gcp-api-allowlist.git#workspace=@gcp-backstage/backstage-plugin-gcp-api-allowlist-backend&commit=<sha>"
 ```
 
@@ -257,6 +260,23 @@ install (a commit of `master`, or the one of the pull request you were asked to 
    [`templates/frontend-wiring.tsx`](templates/frontend-wiring.tsx).
 5. From the root: `yarn install`, then `yarn tsc`, `yarn build:all` and `yarn start`. Commit the `package.json` files
    and `yarn.lock`; a CI that runs `yarn install --immutable` then installs the same commit.
+
+**To go back to an older commit**: a version older than the database does not start (`The migration directory is
+corrupt`). Stop every replica, back the database up, then, in the database of this plugin (by default Backstage's
+`backstage_plugin_gcp-api-allowlist`), run the block of each migration the older version does not have, newest first.
+The history then loses what that column held.
+
+```sql
+-- 20261224_003_change_request_auto_merge (auto-merge, #34)
+ALTER TABLE api_change_requests DROP COLUMN auto_merge;
+DELETE FROM api_allowlist_knex_migrations WHERE name = '20261224_003_change_request_auto_merge';
+```
+
+```sql
+-- 20261207_002_change_request_mr_id
+ALTER TABLE api_change_requests DROP COLUMN mr_id;
+DELETE FROM api_allowlist_knex_migrations WHERE name = '20261207_002_change_request_mr_id';
+```
 
 **To move to a newer commit**: replace `<sha>` in every line above, copy the gcp-core lines of this repository's root
 `package.json` at the new commit (and give `gcp-core-backend` the same one), run `yarn install`; database migrations run when the backend starts.
@@ -315,6 +335,32 @@ new application is `user:default/guest` in `examples/org.yaml`, with no e-mail).
 Off by default. When on, a change request that only adds `allowed` APIs is set to merge by itself once the Git
 provider's own rules are met: **it may then be merged and applied without anybody reading it**.
 
+> **Do not switch it on in production yet.** The GitOps provider of the pinned gcp-core writes the whole file without
+> checking that the branch it writes to still holds what was read: an API merged by somebody else in that instant is
+> taken out again by the request
+> ([backstage-gcp-core#113](https://github.com/gcp-backstage-plugins/backstage-gcp-core/issues/113)). Wait for a
+> version of this plugin that pins a gcp-core with that condition. Until then, try it on a test repository only, and
+> only with the pipeline job below in place.
+
+### Required first: the job that refuses a removal
+
+Stop and ask the owner of the IaC repository to add it, and check that it fails on a request that removes an API,
+before anything is switched on.
+
+1. Copy [`templates/ci/refuse-api-removal.sh`](templates/ci/refuse-api-removal.sh) to `ci/` of the IaC repository.
+2. **GitLab**: include
+   [`templates/ci/gitlab/refuse-api-removal.gitlab-ci.yml`](templates/ci/gitlab/refuse-api-removal.gitlab-ci.yml) and
+   turn on **Pipelines must succeed**. **GitHub**: copy
+   [`templates/ci/github/refuse-api-removal.yml`](templates/ci/github/refuse-api-removal.yml) to
+   `.github/workflows/` and make the check `refuse-api-removal` required in the target branch's ruleset.
+3. If `gitops.branchPrefix` is not `backstage/api-allowlist`, change it in the job.
+
+The job fails when a request of the plugin takes any line out of a file it changes, where the request branched off; the
+comma added to the former last item of a list is not a change. It also stops the requests that disable an API, and
+those that rewrite a line (a list written on one line, an empty list): a person reads such a request, adds the label
+`api-removal-approved` and runs the pipeline again (GitLab: a new pipeline, a retried job keeps the old labels). The
+identity of gcp-core's GitOps provider must not add that label.
+
 ### Switch it on
 
 Three settings, all needed. Stop and ask the operator for each.
@@ -333,31 +379,35 @@ and, in the Git provider, the right for gcp-core's identity to merge into the ta
 merge** on the protected branch; GitHub: write access). That identity can then merge any request of that repository
 that the provider's rules let through: those rules are what holds it. It never approves.
 
-### What to require on the Git provider first
+### What else the Git provider needs
 
-- **GitLab** (17.11 or later): **Pipelines must succeed**, and merge request or branch pipelines (without a pipeline
+- **GitLab** (17.11 or later): **Pipelines must succeed**, and merge request pipelines (without a pipeline
   nothing is ever merged automatically). With no required approval, nobody has to read the request. Keep approval
   rules or code owners on every path that must be reviewed. Do not list an environment whose project uses merge trains
   on a version before 19.1.
 - **GitHub**: **Allow auto-merge**, and a ruleset on the target branch that requires at least one approval and
   dismisses stale approvals: a request there still waits for that approval.
-- **Recommended on both**: a required pipeline job, on requests from `gitops.branchPrefix` branches, that fails when
-  the change removes a line or touches anything but the project's API list, and that checks each added API against the
-  catalog. It holds on the provider what the plugin can only check when it sends.
+- **Recommended on both**: a job that checks each added API against the catalog. It holds on the provider what the
+  plugin can only check when it sends.
 
 gcp-core's `HOW_TO_INTEGRATE.md` (GitOps auto-merge) gives the provider details.
 
 ### What is asked, and when
 
-The plugin decides again on the server, when the request is sent. It asks only when all of this holds, and any doubt
-leaves the request open for a person:
+When the review of a batch is opened, the server says whether the change may merge by itself, from the state of that
+moment (`POST /api/gcp-api-allowlist/v1/projects/<project-id>/changes/preview`, which writes nothing). It decides
+again when the request is sent, and asks only when the review announced it (`autoMerge: true` in the request; an API
+client that does not send it never gets auto-merge) and all of this holds. Any doubt leaves the request open for a
+person:
 
 - every API of the batch is an addition of an `allowed` API, and so is every dependency it brings that is not already
   enabled; no removal, nothing `restricted`, `forbidden`, `locked` or uncatalogued;
 - the catalog, read again from its source at that moment, still says so (the active one too);
-- the project has an environment; the environment sent is the one gcp-core knows for the project;
-- the patcher is a built-in one, and the project's file path (from `filePathTemplate` or its `projectFiles` entry)
-  holds its project id;
+- the project has an environment, listed in `gcpCore.gitops.autoMerge.environments`; the environment sent is the one
+  gcp-core knows for the project;
+- the patcher is a built-in one, and the file is the project's own: the project has its own `projectFiles` entry, or
+  `{projectId}` is a whole element of `filePathTemplate` (`projects/{projectId}/apis.tfvars`, not
+  `projects/{projectId}.tfvars`, nor an id that only shows in the fixed text of a path);
 - the file change is one new line per API and nothing else. A list on one line, an unsorted list, an empty list or a
   variable that is not there yet is rewritten by the patcher: such a request waits for a review;
 - no other change request of this project is open on the provider;
@@ -365,13 +415,15 @@ leaves the request open for a person:
   stays refused, and nothing is sent;
 - shadow mode is off (in shadow mode nothing is asked).
 
-The environment check is this plugin's word: gcp-core does not compare it with the files. If the file changes between
-the check and the opening, nothing is opened and the user is told to send it again (`file-changed`).
+The environment check is this plugin's word: gcp-core does not compare it with the files. With or without auto-merge,
+if the file changes between the plugin's reading and the opening, nothing is opened and the user is told to send it
+again (`file-changed`).
 
 The page says before sending whether the change may merge by itself, and afterwards what happened: set to merge,
 already set or already merged by somebody else, not confirmed (check the request), could not be set, not allowed for
 the environment. The history keeps it, and the audit log keeps `gcp-api-allowlist.change.auto_merge` (who asked, the
-outcome, why not asked). Neither says who pressed merge: the merge request does.
+outcome, why not asked). Neither says who pressed merge, nor whether somebody cancelled it since: the merge request
+does.
 
 ### What the reviewer no longer sees
 
@@ -386,15 +438,15 @@ and the project) is applied with it.
 - **A tier lowered between the opening and the merge**: nothing cancels the request. The provider still merges it.
   To stop it, cancel auto-merge or close the request on the provider; a pipeline job that reads the catalog (above)
   stops it by itself.
-- **Not seen by the plugin**: a request on the same file that this plugin did not open, or a change that lands in the
-  seconds while the request is being written, can make the request remove lines. The pipeline job above stops it.
+- **A change that lands while the request is being written** (after gcp-core read the file, before it committed), or a
+  request on the same file that this plugin did not open: the request can take lines out. The required job stops it.
 - **A request whose record could not be saved** (`not-recorded`) may still merge; the plugin does not know it is open.
 
 ### Try it, and switch it off
 
 On a test repository and a test project whose environment is the only one listed: with both shadow modes off, add one
 `allowed` API and check the request, its pipeline, the merge and the history. Then add an API that brings a
-non-`allowed` dependency, or remove one, and check that the request stays open.
+non-`allowed` dependency, or remove one, and check that the request stays open (the removal also fails the job).
 
 To switch it off, set `gcpApiAllowlist.gitops.autoMergeAllowedTier: false` (or empty
 `gcpCore.gitops.autoMerge.environments`) and take the merge right back. Requests already set to merge stay set:

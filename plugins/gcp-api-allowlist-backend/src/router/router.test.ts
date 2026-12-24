@@ -458,6 +458,7 @@ describe('createApiRouter', () => {
     const { server } = app({
       allow: ALL,
       submitter: {
+        preview: async () => ({}),
         submit: async () => {
           throw new UnprocessableError('no environment', {
             reason: 'environment-missing',

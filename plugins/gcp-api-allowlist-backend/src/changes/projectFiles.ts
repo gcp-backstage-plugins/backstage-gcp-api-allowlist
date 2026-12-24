@@ -111,23 +111,17 @@ export function resolveProjectFile(options: {
 }
 
 /**
- * Whether the project's file is its own as far as its path tells: the path holds the project id. A file several
- * projects may share is never merged without a review (#34).
+ * Whether the file of a project is its own, as the operator's configuration says: the project has its own
+ * `projectFiles` entry, or `{projectId}` is a whole element of the path template. An id that only shows somewhere in a
+ * path proves nothing. A file several projects may share is never merged without a review (#34).
  */
 export function hasOwnFile(
-  patcher: GcpApiGitOpsPatcher,
   projectFiles: ReadonlyMap<string, string>,
+  filePathTemplate: string,
   projectId: string,
-  environment?: string,
 ): boolean {
-  try {
-    return resolveProjectFile({
-      patcher,
-      projectFiles,
-      projectId,
-      environment,
-    }).includes(projectId);
-  } catch {
-    return false;
-  }
+  return (
+    projectFiles.has(projectId) ||
+    filePathTemplate.split('/').includes('{projectId}')
+  );
 }

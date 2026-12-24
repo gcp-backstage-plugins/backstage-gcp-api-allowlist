@@ -1,5 +1,29 @@
 import type { AutoMergeStatus } from '@gcp-backstage/backstage-plugin-gcp-api-allowlist-common';
 
+/** What the configuration says of where a change may merge by itself (#34). */
+export interface AutoMergeScope {
+  /** Only the files of the built-in patchers are known well enough to be merged unread. */
+  builtInPatcher: boolean;
+  /** `gcpCore.gitops.autoMerge.environments`. */
+  environments: readonly string[];
+  /** See `hasOwnFile`. */
+  ownFile: (projectId: string) => boolean;
+}
+
+/** Why no change of this project may merge by itself, whatever it holds. */
+export function scopeRefusal(
+  scope: AutoMergeScope,
+  projectId: string,
+  environment: string | undefined,
+) {
+  if (!scope.builtInPatcher) return 'custom-patcher';
+  if (!environment) return 'environment-unknown';
+  if (!scope.ownFile(projectId)) return 'shared-file';
+  if (!scope.environments.includes(environment))
+    return 'environment-not-allowed';
+  return undefined;
+}
+
 /** What gcp-core's `openChangeRequest` may answer when auto-merge was asked (`GitOpsChangeResult.autoMerge`). */
 const ANSWERS: ReadonlySet<string> = new Set([
   'enabled',
@@ -46,7 +70,6 @@ export function addsOnly(
   }
   return (
     kept === old.length &&
-    added.length === services.length &&
     [...added].sort().join() === [...services].sort().join()
   );
 }

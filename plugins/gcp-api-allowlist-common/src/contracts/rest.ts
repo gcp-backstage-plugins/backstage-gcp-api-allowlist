@@ -24,10 +24,26 @@ export const changeBatchRequestSchema = z.strictObject({
     .min(1)
     .max(200),
   reason: z.string().max(MAX_REASON_LENGTH).optional(),
+  /**
+   * `true` when the sender was told that this change may merge by itself (the preview). Without it the change is never
+   * set to merge by itself: it waits for a review, as announced.
+   */
+  autoMerge: z.boolean().optional(),
 });
 
 /** @public */
 export type ChangeBatchRequest = z.infer<typeof changeBatchRequestSchema>;
+
+/**
+ * Answer of `POST /v1/projects/:projectId/changes/preview`, computed by the server from the state of this moment;
+ * nothing is written. `autoMerge` is present when `gitops.autoMergeAllowedTier` is on and writes are live: `mayMerge`,
+ * the change may merge by itself if it is sent with `autoMerge: true`; else it waits for a review.
+ *
+ * @public
+ */
+export interface ChangePreviewResponse {
+  autoMerge?: { mayMerge: boolean };
+}
 
 /**
  * Body of `POST /v1/projects/:projectId/exceptions`: one restricted API and the justification the catalog's

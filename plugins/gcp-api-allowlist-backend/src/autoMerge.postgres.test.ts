@@ -1,6 +1,9 @@
 // Auto-merge (#34) through the started plugin, on the real gcp-core service and its shadow boundary: only the forge
 // (and the project list and Service Usage) are stand-ins.
-import { createServiceFactory } from '@backstage/backend-plugin-api';
+import {
+  createBackendModule,
+  createServiceFactory,
+} from '@backstage/backend-plugin-api';
 import {
   mockCredentials,
   mockServices,
@@ -8,6 +11,10 @@ import {
 } from '@backstage/backend-test-utils';
 import { catalogServiceMock } from '@backstage/plugin-catalog-node/testUtils';
 import { AuthorizeResult } from '@backstage/plugin-permission-common';
+import {
+  createBuiltInPatcher,
+  gcpApiGitOpsPatcherExtensionPoint,
+} from '@gcp-backstage/backstage-plugin-gcp-api-allowlist-node';
 import type { ScopedGcpProject } from '@gcp-backstage/backstage-plugin-gcp-core-common';
 import {
   createGcpCoreService,
@@ -48,7 +55,15 @@ ${api('alpha', 'allowed')}${api('beta', 'allowed')}${api(
   'needsalpha',
   'allowed',
   '    dependencies: [alpha.googleapis.com]\n',
-)}${api('restricted', 'restricted')}${api('locked', 'locked')}`;
+)}${api('restricted', 'restricted')}${api('locked', 'locked')}${api(
+  'deep',
+  'allowed',
+  '    dependencies: [needsrestricted.googleapis.com]\n',
+)}${api(
+  'needselsewhere',
+  'allowed',
+  '    dependencies: [elsewhere.googleapis.com]\n',
+)}${api('elsewhere', 'allowed', '    environments: [env-z]\n')}`;
 
 const ID_A = 'proj-a';
 const ID_B = 'proj-b';
@@ -71,12 +86,17 @@ interface Forge {
   contentAtOpen?: string;
   outcome: string | undefined;
   state: 'open' | 'merged' | 'closed' | 'unreadable';
+  /** A provider that gives no id for the request it opened. */
+  noId?: boolean;
   opened: Array<{
     autoMerge?: boolean;
     environment?: string;
     description: string;
   }>;
 }
+
+const enabling = (services: string[]) =>
+  services.map(s => ({ service: `${s}.googleapis.com`, enable: true }));
 
 async function start(
   options: {
@@ -86,6 +106,8 @@ async function start(
     environments?: string[];
     projectEnvironment?: string;
     filePathTemplate?: string;
+    /** `gitops.patcher` names one added by a backend module: the tfvars one under another id. */
+    customPatcher?: boolean;
   } = {},
 ) {
   const { knex, drop } = await createTestDatabase();
@@ -123,7 +145,7 @@ async function start(
           : {}),
         changeRequest: {
           repository: input.repository,
-          id: n,
+          ...(forge.noId ? ({} as { id: string }) : { id: n }),
           url: `https://git.example.com/mr/${n}`,
           branch: input.branch,
         },
@@ -156,6 +178,7 @@ async function start(
         ...(options.filePathTemplate
           ? { filePathTemplate: options.filePathTemplate }
           : {}),
+        ...(options.customPatcher ? { patcher: 'ours' } : {}),
         ...options.gitops,
       },
       itsm: { recordSelfServiceChanges: false },
@@ -191,6 +214,29 @@ async function start(
     features: [
       gcpApiAllowlistPlugin,
       core,
+      ...(options.customPatcher
+        ? [
+            createBackendModule({
+              pluginId: 'gcp-api-allowlist',
+              moduleId: 'ours',
+              register(env) {
+                env.registerInit({
+                  deps: { patchers: gcpApiGitOpsPatcherExtensionPoint },
+                  async init({ patchers }) {
+                    patchers.addPatcher({
+                      ...createBuiltInPatcher('tfvars-list', {
+                        filePathTemplate:
+                          'projects/{environment}/{projectId}/apis.auto.tfvars',
+                        variableName: 'activate_apis',
+                      }),
+                      id: 'ours',
+                    });
+                  },
+                });
+              },
+            }),
+          ]
+        : []),
       mockServices.database.factory({ knex }),
       mockServices.permissions.factory({ result: AuthorizeResult.ALLOW }),
       mockServices.httpAuth.factory({
@@ -219,15 +265,25 @@ async function start(
     catalogFile,
     apis: (id = ID_A) => request(server).get(`${base}/projects/${id}/apis`),
     history: () => request(server).get(`${base}/projects/${ID_A}/history`),
-    send: (services: string[], id = ID_A) =>
+    // As the page sends it after it announced that the change may merge by itself.
+    send: (services: string[], id = ID_A, announced: boolean | null = true) =>
       request(server)
         .post(`${base}/projects/${id}/changes`)
         .send({
-          toggles: services.map(s => ({
-            service: `${s}.googleapis.com`,
-            enable: true,
-          })),
+          toggles: enabling(services),
+          ...(announced === null ? {} : { autoMerge: announced }),
         }),
+    exception: (service: string) =>
+      request(server)
+        .post(`${base}/projects/${ID_A}/exceptions`)
+        .send({
+          service: `${service}.googleapis.com`,
+          justification: 'needed for the test',
+        }),
+    preview: (services: string[], id = ID_A) =>
+      request(server)
+        .post(`${base}/projects/${id}/changes/preview`)
+        .send({ toggles: enabling(services) }),
     audit: async (action: string) =>
       (await knex('api_audit_log').where({ action })).map(row => ({
         actor: row.actor as string,
@@ -337,7 +393,8 @@ describeWithPostgres('auto-merge of allowed-tier change requests (#34)', () => {
     const a = await started({ environments: ['env-b'] });
     expect((await a.apis()).body.autoMerge).toEqual({ possible: false });
     const res = await a.send(['alpha']);
-    expect(a.forge.opened[0].autoMerge).toBe(false);
+    expect(a.forge.opened[0].autoMerge).toBeUndefined();
+    expect(a.forge.opened[0].description).not.toContain('Auto-merge');
     expect(res.body.request).toMatchObject({ autoMerge: 'not_allowed' });
   });
 
@@ -422,25 +479,49 @@ describeWithPostgres('auto-merge of allowed-tier change requests (#34)', () => {
     expect(a.forge.opened).toEqual([]);
   });
 
-  it('follows the file map of a project: its own file may merge unread, a name without its id may not', async () => {
-    const own = await started({
-      filePathTemplate: 'environments/{environment}/apis.auto.tfvars',
-      gitops: {
-        projectFiles: {
-          [ID_A]: `projects/{environment}/${ID_A}-x1/apis.tfvars`,
-        },
-      },
-    });
-    expect((await own.apis()).body.autoMerge).toEqual({ possible: true });
-    await own.send(['alpha']);
-    expect(own.forge.opened[0].autoMerge).toBe(true);
-    await own.close();
+  it.each([
+    ['a request that waits for a review', {}, false],
+    ['auto-merge off', { gitops: { autoMergeAllowedTier: false } }, null],
+  ] as const)(
+    'opens nothing either for %s when the file moved since it was read',
+    async (_name, options, announced) => {
+      const a = await started(options);
+      a.forge.contentAtOpen =
+        'activate_apis = [\n  "compute.googleapis.com",\n  "zulu.googleapis.com",\n]\n';
+      const res = await a.send(['alpha'], ID_A, announced);
+      expect(res.status).toBe(409);
+      expect(res.body.error.details).toMatchObject({ reason: 'file-changed' });
+      expect(a.forge.opened).toEqual([]);
+    },
+  );
 
-    const other = await started({
+  it.each([
+    // The id is somewhere in the path, but no element of the template stands for the project.
+    [
+      'the id in the fixed text of a shared file',
+      `${ID_A}/{environment}.tfvars`,
+    ],
+    ['the id as a part of a file name', 'environments/{projectId}.tfvars'],
+    ['the id as a part of a folder name', 'x-{projectId}/apis.tfvars'],
+  ])(
+    'does not take %s for the file of the project',
+    async (_name, template) => {
+      const a = await started({ filePathTemplate: template });
+      expect((await a.preview(['alpha'])).body.autoMerge).toEqual({
+        mayMerge: false,
+      });
+      await notAsked(a, await a.send(['alpha']), 'shared-file');
+    },
+  );
+
+  it('takes an entry of projectFiles for the own file of its project, whatever its name', async () => {
+    const a = await started({
+      filePathTemplate: 'environments/{environment}/apis.auto.tfvars',
       gitops: { projectFiles: { [ID_A]: 'teams/payments.tfvars' } },
     });
-    expect((await other.apis()).body.autoMerge).toEqual({ possible: false });
-    await notAsked(other, await other.send(['alpha']), 'shared-file');
+    expect((await a.apis()).body.autoMerge).toEqual({ possible: true });
+    await a.send(['alpha']);
+    expect(a.forge.opened[0].autoMerge).toBe(true);
   });
 
   it('keeps a refusal of the patcher a refusal: nothing is sent, with or without auto-merge', async () => {
@@ -450,6 +531,171 @@ describeWithPostgres('auto-merge of allowed-tier change requests (#34)', () => {
     const res = await a.send(['alpha']);
     expect(res.status).toBe(409);
     expect(a.forge.opened).toEqual([]);
+  });
+
+  it.each([
+    ['a dependency of a dependency is restricted', 'deep'],
+    ['a dependency is not allowed in this environment', 'needselsewhere'],
+  ])('does not ask when %s', async (_name, service) => {
+    const a = await started();
+    await notAsked(a, await a.send([service]), 'not-only-allowed');
+  });
+
+  it('does not ask when the source of the catalog is gone', async () => {
+    const a = await started();
+    fs.rmSync(a.catalogFile);
+    await notAsked(a, await a.send(['alpha']), 'catalog-unconfirmed');
+  });
+
+  it('does not ask on a source that allows what the active catalog does not yet', async () => {
+    const a = await started();
+    // needsrestricted's dependency is lowered to allowed in the source, not yet in the active catalog.
+    fs.writeFileSync(
+      a.catalogFile,
+      CATALOG.replace(
+        api('restricted', 'restricted'),
+        api('restricted', 'allowed'),
+      ),
+    );
+    await notAsked(a, await a.send(['needsrestricted']), 'not-only-allowed');
+  });
+
+  it('names the configuration as the reason before anything about the file', async () => {
+    const a = await started({
+      filePathTemplate: 'environments/{environment}/apis.auto.tfvars',
+    });
+    a.forge.content =
+      'activate_apis = [\n  "zulu.googleapis.com",\n  "compute.googleapis.com",\n]\n';
+    await notAsked(a, await a.send(['alpha']), 'shared-file');
+  });
+
+  it('is not held up by an exception request waiting for its approval', async () => {
+    const a = await started();
+    const exception = await a.exception('restricted');
+    expect(exception.status).toBe(201);
+    await a.send(['alpha']);
+    expect(a.forge.opened.at(-1)!.autoMerge).toBe(true);
+  });
+
+  it('does not ask for the file of a custom patcher', async () => {
+    const a = await started({ customPatcher: true });
+    expect((await a.apis()).body.autoMerge).toEqual({ possible: false });
+    await notAsked(a, await a.send(['alpha']), 'custom-patcher');
+  });
+
+  it('does not ask while the state of an open request cannot be read', async () => {
+    const a = await started();
+    await a.send(['alpha']);
+    a.forge.state = 'unreadable';
+    await notAsked(a, await a.send(['beta']), 'open-change');
+  });
+
+  it('does not ask while an open request has no id to ask the forge about', async () => {
+    const a = await started();
+    a.forge.noId = true;
+    await a.send(['alpha']);
+    // The forge would answer "merged" for anything: without an id it is not asked.
+    a.forge.state = 'merged';
+    await notAsked(a, await a.send(['beta']), 'open-change');
+  });
+
+  it.each([
+    ['announced a review', false],
+    ['announced nothing', null],
+  ])('never asks when the sender %s', async (_name, announced) => {
+    const a = await started();
+    await notAsked(
+      a,
+      await a.send(['alpha'], ID_A, announced),
+      'not-announced',
+    );
+  });
+
+  describe('the preview of a change, computed when the review is opened', () => {
+    const mayMerge = async (
+      a: Awaited<ReturnType<typeof start>>,
+      services = ['alpha'],
+      id = ID_A,
+    ) => {
+      const res = await a.preview(services, id);
+      expect(res.status).toBe(200);
+      return res.body.autoMerge?.mayMerge;
+    };
+
+    it('says that the change may merge, and writes nothing', async () => {
+      const a = await started();
+      expect(await mayMerge(a)).toBe(true);
+      expect(a.forge.opened).toEqual([]);
+      expect((await a.history()).body.items).toEqual([]);
+      expect(await a.knex('api_audit_log').select()).toEqual([]);
+    });
+
+    it('asks the forge about the open request, not the stored status', async () => {
+      const a = await started();
+      await a.send(['alpha']);
+      expect(await mayMerge(a, ['beta'])).toBe(false);
+      // Merged on the forge; nobody has read the history since.
+      a.forge.state = 'merged';
+      expect(await mayMerge(a, ['beta'])).toBe(true);
+      await a.send(['beta']);
+      expect(a.forge.opened.at(-1)!.autoMerge).toBe(true);
+    });
+
+    it.each([
+      ['a dependency is restricted', ['needsrestricted'], {}],
+      [
+        'gcp-core does not allow the environment',
+        ['alpha'],
+        { environments: [] },
+      ],
+      ['the patcher is a custom one', ['alpha'], { customPatcher: true }],
+      [
+        'the file is shared',
+        ['alpha'],
+        { filePathTemplate: 'e/{environment}' },
+      ],
+    ])('announces a review when %s', async (_name, services, options) => {
+      const a = await started(options);
+      expect(await mayMerge(a, services)).toBe(false);
+    });
+
+    it('announces a review when the tier was lowered, the catalog is unreadable or the file would be rewritten', async () => {
+      const a = await started();
+      a.forge.content =
+        'activate_apis = [\n  "zulu.googleapis.com",\n  "compute.googleapis.com",\n]\n';
+      expect(await mayMerge(a)).toBe(false);
+      a.forge.content = CONTENT;
+      fs.writeFileSync(
+        a.catalogFile,
+        CATALOG.replace(api('alpha', 'allowed'), api('alpha', 'restricted')),
+      );
+      expect(await mayMerge(a)).toBe(false);
+      fs.writeFileSync(a.catalogFile, 'not: [a catalog');
+      expect(await mayMerge(a)).toBe(false);
+    });
+
+    it('announces a review, not an error, when the file cannot be read or patched', async () => {
+      const a = await started();
+      a.forge.content = '';
+      expect(await mayMerge(a)).toBe(false);
+      a.forge.content =
+        'activate_apis = [\n  "compute.googleapis.com", # one\n  "compute.googleapis.com", # two\n]\n';
+      expect(await mayMerge(a)).toBe(false);
+    });
+
+    it('announces a review for a batch the sending would refuse', async () => {
+      const a = await started();
+      await a.send(['alpha']);
+      a.forge.state = 'merged';
+      // Nobody has read the history: alpha is still pending in the plugin.
+      expect(await mayMerge(a)).toBe(false);
+    });
+
+    it('says nothing when auto-merge is off, and refuses a project out of scope', async () => {
+      const a = await started({ gitops: { autoMergeAllowedTier: false } });
+      expect((await a.preview(['alpha'])).body).toEqual({});
+      expect((await a.preview(['alpha'], 'proj-zz')).status).toBe(404);
+    });
   });
 
   it('asks nothing when its own switch is off', async () => {
@@ -464,6 +710,7 @@ describeWithPostgres('auto-merge of allowed-tier change requests (#34)', () => {
   it('asks nothing in shadow mode', async () => {
     const a = await started({ coreShadow: true });
     expect((await a.apis()).body.autoMerge).toBeUndefined();
+    expect((await a.preview(['alpha'])).body).toEqual({});
     const res = await a.send(['alpha']);
     expect(res.body.request).toMatchObject({ shadow: true });
     expect(res.body.request.autoMerge).toBeUndefined();

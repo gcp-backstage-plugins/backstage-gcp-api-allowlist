@@ -8,13 +8,13 @@ import type {
 const WORDS: Record<AutoMergeStatus, { waiting: string; merged: string }> = {
   enabled: {
     waiting:
-      "It merges by itself once the Git provider's own rules are met (pipeline, and approvals where it asks for them).",
+      "It was set to merge by itself once the Git provider's own rules are met (pipeline, and approvals where it asks for them); the merge request shows whether it still is.",
     merged:
       'Merged, with merging by itself asked by this plugin: the merge request shows who or what merged it.',
   },
   already_set: {
     waiting:
-      'Somebody else had already set it to merge by itself once its checks pass.',
+      'Somebody else had already set it to merge by itself once its checks pass; the merge request shows whether it still is.',
     merged: 'Merged; somebody else had set it to merge by itself.',
   },
   already_merged: {

@@ -1,5 +1,11 @@
 // Auto-merge (#34) as the page tells it: before sending, after, and in the history.
-import { fireEvent, render, screen } from '@testing-library/react';
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react';
 import { TestApiProvider } from '@backstage/test-utils';
 import { MemoryRouter } from 'react-router-dom';
 import type { ChangeRequestView } from '@gcp-backstage/backstage-plugin-gcp-api-allowlist-common';
@@ -44,57 +50,130 @@ async function review(service: string) {
   return screen.findByRole('dialog');
 }
 
+const apply = () => screen.getByRole('button', { name: 'Apply via GitOps' });
+
+const answer = (mayMerge: boolean) =>
+  jest.fn(async () => ({ autoMerge: { mayMerge } }));
+
 async function sent(change: Partial<ChangeRequestView>) {
   renderPage(
     mockApi({
       getProjectApis: project({ possible: true }),
+      previewChanges: answer(true),
       submitChanges: jest.fn(async () => ({
         request: request(change),
         diff: {} as any,
       })),
     }),
   );
-  await review('Compute Engine API');
-  fireEvent.click(screen.getByRole('button', { name: 'Apply via GitOps' }));
+  const dialog = await review('Compute Engine API');
+  await within(dialog).findByText(MAY);
+  fireEvent.click(apply());
   return screen.findByRole('status', { name: 'Last change' });
 }
 
 describe('auto-merge before sending', () => {
-  it('says that a change that only adds allowed APIs may merge unread', async () => {
-    renderPage(mockApi({ getProjectApis: project({ possible: true }) }));
-    expect(await review('Compute Engine API')).toHaveTextContent(MAY);
+  const submit = () =>
+    jest.fn(async () => ({ request: request({}), diff: {} as any }));
+
+  it('announces what the server answers, not what the rows seen earlier suggest, and sends it', async () => {
+    const api = mockApi({
+      // The rows still show a request that has been merged since: the server knows better.
+      getProjectApis: project(
+        { possible: true },
+        {
+          pending: [
+            { service: 'bigquery.googleapis.com', action: 'disable' as const },
+          ],
+        },
+      ),
+      previewChanges: answer(true),
+      submitChanges: submit(),
+    });
+    renderPage(api);
+    const dialog = await review('Compute Engine API');
+    expect(await within(dialog).findByText(MAY)).toBeInTheDocument();
+    expect(api.previewChanges).toHaveBeenCalledWith(ID_A, {
+      toggles: [{ service: 'compute.googleapis.com', enable: true }],
+    });
+    fireEvent.click(apply());
+    await waitFor(() =>
+      expect(api.submitChanges).toHaveBeenCalledWith(
+        ID_A,
+        expect.objectContaining({ autoMerge: true }),
+      ),
+    );
   });
 
   it.each([
-    ['a removal', 'BigQuery API', { possible: true }, {}],
+    ['the server says so', answer(false)],
     [
-      'an environment that does not allow it',
-      'Compute Engine API',
-      { possible: false },
-      {},
-    ],
-    [
-      'another change request open',
-      'Compute Engine API',
-      { possible: true },
-      {
-        pending: [
-          { service: 'bigquery.googleapis.com', action: 'disable' as const },
-        ],
-      },
+      'the server cannot be asked',
+      jest.fn(async () => {
+        throw new Error('down');
+      }),
     ],
   ])(
-    'says that it waits for a review with %s',
-    async (_name, api, flag, options) => {
-      renderPage(mockApi({ getProjectApis: project(flag, options) }));
-      expect(await review(api)).toHaveTextContent(WAITS);
+    'announces a review, and sends that, when %s',
+    async (_name, previewChanges) => {
+      const api = mockApi({
+        getProjectApis: project({ possible: true }),
+        previewChanges,
+        submitChanges: submit(),
+      });
+      renderPage(api);
+      const dialog = await review('Compute Engine API');
+      expect(await within(dialog).findByText(WAITS)).toBeInTheDocument();
+      fireEvent.click(apply());
+      await waitFor(() =>
+        expect(api.submitChanges).toHaveBeenCalledWith(
+          ID_A,
+          expect.objectContaining({ autoMerge: false }),
+        ),
+      );
     },
   );
 
-  it('says nothing about it when auto-merge is off', async () => {
-    renderPage(mockApi({ getProjectApis: project(undefined) }));
+  it('sends nothing before the answer is there', async () => {
+    const api = mockApi({
+      getProjectApis: project({ possible: true }),
+      previewChanges: jest.fn(() => new Promise<never>(() => {})),
+    });
+    renderPage(api);
+    const dialog = await review('Compute Engine API');
+    expect(dialog).toHaveTextContent('Checking whether');
+    expect(apply()).toBeDisabled();
+  });
+
+  it('asks again after a sending that failed', async () => {
+    const api = mockApi({
+      getProjectApis: project({ possible: true }),
+      previewChanges: answer(true),
+      submitChanges: jest.fn(async () => {
+        throw new Error('the file changed');
+      }),
+    });
+    renderPage(api);
+    const dialog = await review('Compute Engine API');
+    await within(dialog).findByText(MAY);
+    fireEvent.click(apply());
+    await waitFor(() => expect(api.previewChanges).toHaveBeenCalledTimes(2));
+  });
+
+  it('says nothing about it, asks nothing and sends nothing about it when auto-merge is off', async () => {
+    const api = mockApi({
+      getProjectApis: project(undefined),
+      submitChanges: submit(),
+    });
+    renderPage(api);
     const dialog = await review('Compute Engine API');
     expect(dialog).not.toHaveTextContent(/merge by itself/);
+    fireEvent.click(apply());
+    await waitFor(() => expect(api.submitChanges).toHaveBeenCalled());
+    expect(
+      (api.submitChanges as jest.Mock).mock.calls[0][1],
+    ).not.toHaveProperty('autoMerge');
+    expect(api.previewChanges).not.toHaveBeenCalled();
   });
 });
 
@@ -103,7 +182,7 @@ describe('auto-merge after sending', () => {
     [
       'enabled',
       'MR_OPEN',
-      "It merges by itself once the Git provider's own rules are met",
+      "It was set to merge by itself once the Git provider's own rules are met",
     ],
     [
       'already_set',
@@ -144,6 +223,16 @@ describe('auto-merge after sending', () => {
     });
     expect(told).toHaveTextContent(words);
   });
+
+  it.each(['enabled', 'already_set'])(
+    'does not promise a merge that can have been cancelled on the forge (%s)',
+    async autoMerge => {
+      const told = await sent({ autoMerge: autoMerge as never });
+      expect(told).toHaveTextContent(
+        'the merge request shows whether it still is',
+      );
+    },
+  );
 
   it('does not show a request the forge already merged as waiting', async () => {
     const told = await sent({ autoMerge: 'already_merged', status: 'MERGED' });

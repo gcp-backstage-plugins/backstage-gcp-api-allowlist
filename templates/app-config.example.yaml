@@ -32,6 +32,8 @@ gcpApiAllowlist:
     # tfvars-list also takes a dotted path to a list inside an object: variableName: project.services
     # true: a change that only adds `allowed` APIs may merge without any review. Also needs
     # gcpCore.gitops.autoMerge.environments and provider rules: read HOW_TO_INTEGRATE.md (Auto-merge) first.
+    # Not in production yet, and only with the pipeline job of templates/ci that refuses a removal. A projectFiles
+    # entry then means that the file belongs to that project only.
     autoMergeAllowedTier: false
     branchPrefix: "backstage/api-allowlist"   # at most 100 characters
 

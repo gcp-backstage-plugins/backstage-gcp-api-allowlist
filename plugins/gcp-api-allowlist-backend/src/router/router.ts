@@ -196,6 +196,24 @@ export function createApiRouter(options: {
   );
 
   router.post(
+    '/v1/projects/:projectId/changes/preview',
+    handle(async (req, res) => {
+      const user = await requireUser(
+        req,
+        gcpApiAllowlistProjectTogglePermission,
+      );
+      const id = projectId(req);
+      const body = changeBatchRequestSchema.safeParse(req.body);
+      if (!body.success) throw invalidRequest(body.error);
+      res.json(
+        await options.submitter.preview(user, id, body.data, {
+          mayToggle: true,
+        }),
+      );
+    }),
+  );
+
+  router.post(
     '/v1/projects/:projectId/exceptions',
     handle(async (req, res) => {
       const user = await requireUser(
