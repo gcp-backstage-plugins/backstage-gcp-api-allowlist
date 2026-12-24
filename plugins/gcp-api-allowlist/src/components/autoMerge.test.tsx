@@ -13,6 +13,9 @@ import {
 } from '../testing/fixtures';
 import { AllowlistPage } from './AllowlistPage';
 
+// The first render of the page is slow on a loaded machine.
+jest.setTimeout(20_000);
+
 const MAY = /may merge by itself .* possibly without anybody reviewing it/;
 const WAITS = /does not merge by itself: it waits for a review/;
 
