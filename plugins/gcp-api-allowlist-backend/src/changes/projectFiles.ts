@@ -27,9 +27,18 @@ function isCanonicalPath(file: string): boolean {
     .every(part => part !== '' && part !== '.' && part !== '..');
 }
 
+// https://docs.cloud.google.com/resource-manager/docs/creating-managing-projects: 6 to 30 lowercase letters, digits
+// and hyphens, starting with a letter, not ending with a hyphen; a legacy domain-scoped id starts with `domain:`.
+const PROJECT_ID = /^(?:[a-z][a-z0-9.-]*:)?[a-z][a-z0-9-]{4,28}[a-z0-9]$/;
+
+/** The keys of the map that no Google Cloud project id can be: their entries are likely never used. */
+export function suspectProjectKeys(map: Record<string, string>): string[] {
+  return Object.keys(map).filter(key => !PROJECT_ID.test(key));
+}
+
 /**
- * What is wrong with the configured map, by project id: a path that is not canonical, or two entries naming one file.
- * Empty when the map is valid.
+ * What is wrong with the configured map, by project id: a path that is not canonical, an unknown placeholder, or two
+ * entries naming one file. Empty when the map is valid.
  */
 export function projectFileProblems(
   map: Record<string, string>,
@@ -39,6 +48,11 @@ export function projectFileProblems(
   for (const [projectId, file] of Object.entries(map)) {
     if (!isCanonicalPath(file)) {
       problems[projectId] = 'not a relative path without . or .. segments';
+      continue;
+    }
+    if (/[{}]/.test(file.replace(/\{(projectId|environment)\}/g, ''))) {
+      problems[projectId] =
+        'a placeholder other than {projectId} and {environment}';
       continue;
     }
     const filled = file.replaceAll('{projectId}', projectId);

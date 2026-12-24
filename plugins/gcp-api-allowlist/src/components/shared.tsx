@@ -31,11 +31,17 @@ export function httpsUrl(url: string | undefined): string | undefined {
   }
 }
 
-/** The message to show for a failed call: the backend's message (already sanitised) or the error's. */
+/**
+ * The message to show for a failed call: the backend's message (already sanitised) or the error's, followed by the
+ * reason the backend gives in `details.message`, when it gives one.
+ */
 export function errorText(error: unknown): string {
-  return error instanceof Error && error.message
-    ? error.message
-    : 'unexpected error';
+  if (!(error instanceof Error) || !error.message) return 'unexpected error';
+  const why = (error as { details?: { message?: unknown } | null }).details
+    ?.message;
+  return typeof why === 'string' && why
+    ? `${error.message}: ${why}`
+    : error.message;
 }
 
 export function ErrorPanel(props: {

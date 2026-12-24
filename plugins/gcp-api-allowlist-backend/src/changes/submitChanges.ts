@@ -352,6 +352,8 @@ export function createChangeSubmitter(options: {
   audit: AuditLog;
   logger: LoggerService;
   patcher: GcpApiGitOpsPatcher;
+  /** The patcher's `PatchError` messages hold no file content: return them to the user. */
+  patchMessageIsSafe?: boolean;
   settings: ChangeSubmitterSettings;
   now?: () => Date;
   lock?: ChangeLock;
@@ -582,6 +584,7 @@ export function createChangeSubmitter(options: {
           new GcpCoreError('CONFLICT', 'the IaC file cannot be patched', {
             reason: error.code,
             file: path,
+            ...(options.patchMessageIsSafe ? { message: error.message } : {}),
           }),
           error.code,
           { file: path },
