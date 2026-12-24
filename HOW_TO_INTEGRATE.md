@@ -48,12 +48,13 @@ service account, a permission, a repository or a ticket project. Never write a c
 
    - an entry wins over the template, and over the path of a custom patcher; `{projectId}` and `{environment}` are
      replaced as in the template;
-   - each path is relative to the repository, without `.`, `..`, empty segment, backslash or control character, and two
-     entries cannot name one file: the backend refuses to start, naming the keys;
+   - each path is relative to the repository, without `.`, `..`, empty segment, backslash or control character, holds no
+     other placeholder, and two entries cannot name one file: the backend refuses to start, naming the keys;
    - a change to a project whose file is mapped to another project is refused (`iac-file-shared`), nothing is written,
      and the backend log names both projects. The `{environment}` of another project's entry counts as any environment;
    - a mapped file that is missing or empty fails the change (`iac-file-missing`, `iac-file-empty`);
-   - an entry whose project id matches no project has no effect: check the spelling of each id.
+   - an entry whose project id matches no project has no effect: check the spelling of each id. The backend warns at
+     start about a key that no project id can be, but cannot tell that a well-formed id matches no project.
 5. **Git and pipeline**: which branch receives requests, whether the pipeline applies on merge, whether auto-merge
    is allowed for the `allowed` tier. Stop and ask before enabling `autoMergeAllowedTier`; today it only logs a warning
    and merge requests wait for review (ADR 0006, #34). The identity gcp-core's GitOps provider uses opens branches
@@ -115,6 +116,9 @@ removes nothing. The change fails, and nothing is written, when:
   expression, or a heredoc or a string with a `${...}` too complex to follow.
 
 With a plain name, a variable the file does not have is still appended.
+
+When a built-in patcher refuses a file, the page says why (the message holds no file content), next to the reason
+code. A custom patcher's message is not shown.
 
 ## Phase 4. IAM
 

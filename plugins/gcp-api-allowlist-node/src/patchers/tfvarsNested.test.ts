@@ -92,6 +92,15 @@ describe('tfvars-list, dotted variableName', () => {
     );
   });
 
+  it('keeps CRLF after a comment beside an item', () => {
+    expectEdit(
+      'project = {\r\n  services = ',
+      `[\r\n    "${A}", # why\r\n  ]`,
+      '\r\n}\r\n',
+      `[\r\n    "${A}", # why\r\n    "${B}",\r\n  ]`,
+    );
+  });
+
   it('indents with tabs when the file does', () => {
     expectEdit(
       'project = {\n\tservices = ',
@@ -289,6 +298,11 @@ describe('tfvars-list, dotted variableName', () => {
     [
       'an interpolating heredoc',
       `project = {\n  s = <<EOT\n\${"\nEOT\n"}\n  ${ok}\n}\n`,
+      'parse-error',
+    ],
+    [
+      'a heredoc with a reference',
+      'project = {\n  s = <<EOT\n${var.a}\nEOT\n  services = []\n}\n',
       'parse-error',
     ],
     ['a lone carriage return', `project = { # x\r ${ok}\n}\n`, 'invalid-path'],

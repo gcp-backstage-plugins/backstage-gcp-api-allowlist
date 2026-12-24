@@ -38,6 +38,7 @@ import {
 import { createHistoryTracker } from './changes/history';
 import { createDatabaseLedger } from './changes/ledger';
 import { createExceptionRequester } from './changes/requestException';
+import { suspectProjectKeys } from './changes/projectFiles';
 import { ChangeLock, createChangeSubmitter } from './changes/submitChanges';
 import { changeSubmitterSettings, readAllowlistConfig } from './config';
 import { runLockedJob } from './database/jobs';
@@ -117,6 +118,15 @@ export const gcpApiAllowlistPlugin = createBackendPlugin({
             `${GCP_API_ALLOWLIST_CONFIG_ROOT} is not configured: the plugin starts and does nothing until the section exists`,
           );
           return;
+        }
+
+        const suspects = suspectProjectKeys(settings.gitops.projectFiles ?? {});
+        if (suspects.length > 0) {
+          logger.warn(
+            `${GCP_API_ALLOWLIST_CONFIG_ROOT}.gitops.projectFiles: not a project id, so the entry is likely never used: ${suspects
+              .map(key => JSON.stringify(key))
+              .join(', ')}`,
+          );
         }
 
         const shadowMode =
@@ -303,6 +313,8 @@ export const gcpApiAllowlistPlugin = createBackendPlugin({
               audit,
               logger,
               patcher,
+              // A custom patcher's message may quote the file: only a built-in one is passed to the user.
+              patchMessageIsSafe: !customPatchers.has(patcherId),
               lock,
               ledger,
               settings: submitterSettings,

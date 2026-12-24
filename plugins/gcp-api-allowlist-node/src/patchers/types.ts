@@ -18,6 +18,9 @@ export interface ApiChangePatchInput {
  * deterministic: the same input gives the same output, byte for byte. It throws a `PatchError` instead of writing
  * anything doubtful.
  *
+ * An entry of `gcpApiAllowlist.gitops.projectFiles` wins over `resolveTargetFilePath`: the backend calls it only for a
+ * project without an entry.
+ *
  * @public
  */
 export interface GcpApiGitOpsPatcher {

@@ -152,4 +152,41 @@ describe('gcpApiAllowlistPlugin', () => {
       ).rejects.toThrow(/shadowMode is false but .*simulated/);
     },
   );
+
+  it('warns once about a projectFiles key that is not a project id', async () => {
+    const logger = mockServices.logger.mock();
+    await startTestBackend({
+      features: [
+        gcpApiAllowlistPlugin,
+        logger.factory,
+        createServiceFactory({
+          service: coreServices.database,
+          deps: {},
+          factory: () => ({
+            getClient: async () => {
+              throw new Error('no database in this test');
+            },
+          }),
+        }),
+        mockServices.rootConfig.factory({
+          data: {
+            gcpApiAllowlist: {
+              simulated: true,
+              catalog: { source: 'local', filePath: 'catalog.yaml' },
+              gitops: {
+                projectFiles: { Proj_A: 'a.tfvars', 'proj-b1': 'b.tfvars' },
+              },
+            },
+          },
+        }),
+      ],
+    });
+
+    const warnings = logger.warn.mock.calls
+      .map(call => String(call[0]))
+      .filter(text => text.includes('projectFiles'));
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]).toContain('"Proj_A"');
+    expect(warnings[0]).not.toContain('proj-b1');
+  });
 });

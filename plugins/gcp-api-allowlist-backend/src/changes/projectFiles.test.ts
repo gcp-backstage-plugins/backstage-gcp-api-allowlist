@@ -3,6 +3,7 @@ import {
   projectFileProblems,
   resolveProjectFile,
   SharedProjectFileError,
+  suspectProjectKeys,
 } from './projectFiles';
 
 const patcher = createBuiltInPatcher('tfvars-list', {
@@ -149,5 +150,60 @@ describe('projectFileProblems', () => {
     expect(
       problems({ a: '{projectId}.tfvars', b: '{projectId}.tfvars' }),
     ).toEqual([]);
+  });
+});
+
+describe('the files the map protects (#73)', () => {
+  const at = (path: string, map: Record<string, string>) => () =>
+    resolveProjectFile({
+      patcher: { ...patcher, resolveTargetFilePath: () => path },
+      projectFiles: new Map(Object.entries(map)),
+      projectId: OTHER,
+      environment: 'dev',
+    });
+
+  it('protects a file that another entry spells with {projectId}', () => {
+    expect(
+      at('teams/proj-a.tfvars', { 'proj-a': 'teams/{projectId}.tfvars' }),
+    ).toThrow(SharedProjectFileError);
+  });
+
+  it.each([
+    'teams/aXtfvars',
+    'teams/a.tfvars.bak',
+    'old/teams/a.tfvars',
+    'teams/a.tfvar',
+  ])('takes %s for another file than teams/a.tfvars', path => {
+    expect(at(path, { 'proj-a': 'teams/a.tfvars' })()).toBe(path);
+  });
+
+  it.each(['{env}/a.tfvars', 'a/{project}.tfvars', 'a/{.tfvars', 'a}.tfvars'])(
+    'refuses the unknown placeholder of %s',
+    file => {
+      expect(projectFileProblems({ 'proj-a': file })).toEqual({
+        'proj-a': 'a placeholder other than {projectId} and {environment}',
+      });
+    },
+  );
+});
+
+describe('suspectProjectKeys', () => {
+  it('names the keys that no project id can be', () => {
+    const map = {
+      'proj-a': 'a',
+      'example.com:my-project': 'b',
+      'Proj-A': 'c',
+      'proj-b ': 'd',
+      short: 'e',
+      'ends-with-': 'f',
+      [`p${'x'.repeat(30)}`]: 'g',
+    };
+    expect(suspectProjectKeys(map)).toEqual([
+      'Proj-A',
+      'proj-b ',
+      'short',
+      'ends-with-',
+      `p${'x'.repeat(30)}`,
+    ]);
   });
 });

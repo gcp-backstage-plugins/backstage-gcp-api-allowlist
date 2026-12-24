@@ -61,6 +61,7 @@ function setup(
     catalog?: LoadedCatalog;
     /** APIs enabled on the project besides the locked one (the simulated Service Usage). */
     enabled?: string[];
+    patchMessageIsSafe?: boolean;
     /** `gitops.projectFiles`. */
     projectFiles?: Record<string, string>;
   } = {},
@@ -111,6 +112,9 @@ function setup(
     now: () => NOW,
   });
   const submitter = createChangeSubmitter({
+    ...(options.patchMessageIsSafe === undefined
+      ? {}
+      : { patchMessageIsSafe: options.patchMessageIsSafe }),
     reader,
     changes,
     gitops,
@@ -181,6 +185,34 @@ describe('createChangeSubmitter with gitops.projectFiles', () => {
       },
     ]);
   });
+
+  it('records the mapped file in the audit entry', async () => {
+    const mapped = 'teams/dev/proj-a-x1.tfvars';
+    const context = setup({
+      gitops: simulated({ [mapped]: TFVARS }),
+      projectFiles: { [PROJECT_A]: mapped },
+    });
+    await submit(context);
+    expect(context.audit.entries.at(-1)?.details).toMatchObject({
+      file: mapped,
+    });
+  });
+
+  it.each([
+    [true, 'activate_apis is not a list'],
+    [false, undefined],
+  ])(
+    'returns why the file cannot be patched when the message is safe: %s',
+    async (safe, message) => {
+      const context = setup({
+        gitops: simulated({ [FILE]: 'activate_apis = "x"\n' }),
+        patchMessageIsSafe: safe,
+      });
+      const error = await submit(context).catch(e => e);
+      expect(error.details).toMatchObject({ reason: 'not-a-list' });
+      expect(error.details.message).toBe(message);
+    },
+  );
 
   it('fails as today on a mapped file that is missing', async () => {
     const context = setup({ projectFiles: { [PROJECT_A]: 'none.tfvars' } });
