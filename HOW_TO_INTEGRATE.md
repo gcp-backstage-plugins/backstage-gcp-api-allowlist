@@ -94,6 +94,28 @@ service account, a permission, a repository or a ticket project. Never write a c
 Copy `templates/app-config.example.yaml` into the organisation's app-config and replace every placeholder. Keep
 `shadowMode: true`. Git and ITSM credentials live in gcp-core's configuration as `${VAR}` references.
 
+**A list inside an object.** `gitops.variableName` is the list's name, or with `tfvars-list` its dotted path. For
+
+```hcl
+project = {
+  name     = "demo"
+  services = [
+    "compute.googleapis.com", # kept with its item
+  ]
+}
+```
+
+set `variableName: project.services`. Only the list's text changes, and nothing at all when the change adds and
+removes nothing. The change fails, and nothing is written, when:
+
+- the path is not in the file, or a key on it is there twice (no block is ever appended for a dotted path);
+- an object on the path is not written as `{ ... }`, or the list not as `[ ... ]`;
+- the list holds anything but plain quoted strings (a reference, a function call, a `for` expression, an escape);
+- the file is more than `name = value` lines, or holds something the patcher cannot read safely: a key written as an
+  expression, or a heredoc or a string with a `${...}` too complex to follow.
+
+With a plain name, a variable the file does not have is still appended.
+
 ## Phase 4. IAM
 
 Apply `templates/terraform/main.tf` (or the equivalent in the organisation's IaC) for the backend identity, on the
