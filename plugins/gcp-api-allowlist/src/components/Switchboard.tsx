@@ -27,6 +27,7 @@ import {
   EmptyState,
   StatusChip,
 } from '@gcp-backstage/backstage-plugin-gcp-core-react';
+import { statusLabel } from '../statusLabels';
 import { httpsUrl, WRAPPED } from './shared';
 
 /** Staged toggles: service → wanted state. A service absent from the map is unchanged. */
@@ -182,10 +183,8 @@ function Control(props: {
 
 function PendingChip(props: { row: MergedApiRow }) {
   if (!props.row.pendingStatus) return null;
-  return props.row.pendingStatus === 'PENDING_APPROVAL' ? (
-    <StatusChip status="amber" label="PENDING_APPROVAL" />
-  ) : (
-    <StatusChip status="amber" label="Pending MR" />
+  return (
+    <StatusChip status="amber" label={statusLabel(props.row.pendingStatus)} />
   );
 }
 
@@ -218,6 +217,8 @@ function Select(props: {
   label: string;
   value: string;
   options: string[];
+  /** The words shown for an option; the option itself otherwise. */
+  text?: Record<string, string>;
   onChange: (value: string) => void;
 }) {
   return (
@@ -225,7 +226,7 @@ function Select(props: {
       label={props.label}
       options={[
         { value: ALL, label: 'All' },
-        ...props.options.map(o => ({ value: o, label: o })),
+        ...props.options.map(o => ({ value: o, label: props.text?.[o] ?? o })),
       ]}
       value={props.value || ALL}
       onChange={key => props.onChange(key === ALL ? '' : String(key))}
@@ -235,8 +236,21 @@ function Select(props: {
 }
 
 /**
+ * The columns, with the same widths in every category table so that they line up; the first takes what is left. Below
+ * the table's minimum width its box scrolls sideways.
+ */
+const COLUMNS = [
+  { name: 'API' },
+  { name: 'Tier', width: '11rem' },
+  { name: 'State', width: '14rem' },
+  { name: 'Request', width: '13rem' },
+  { name: 'Action', width: '12rem' },
+];
+const TABLE_STYLE = { tableLayout: 'fixed', minWidth: '66rem' } as const;
+
+/**
  * The categorized switchboard (spec §4.2 item 2): a switch for `allowed`, "Request exception" for `restricted`,
- * locked off for `forbidden`, locked on for `locked`, `UNCATALOGED / DRIFT` for an enabled API absent from the
+ * locked off for `forbidden`, locked on for `locked`, "Not in the catalog" for an enabled API absent from the
  * catalog. Every row says its live state and its drift finding as text, so a forbidden API that is enabled never
  * reads as locked off. Staged toggles show in their new position; dependency and cost warnings show on the row.
  */
@@ -292,7 +306,8 @@ export function Switchboard(props: {
         <Select
           label="State"
           value={filters.state}
-          options={['ENABLED', 'DISABLED', 'PENDING_ENABLE', 'PENDING_DISABLE']}
+          options={Object.keys(STATE_TEXT)}
+          text={STATE_TEXT}
           onChange={set('state')}
         />
         <Select
@@ -314,11 +329,16 @@ export function Switchboard(props: {
             {category}
           </Text>
           <Box style={{ overflowX: 'auto' }}>
-            <TableRoot aria-label={category} style={{ tableLayout: 'auto' }}>
+            <TableRoot aria-label={category} style={TABLE_STYLE}>
               <TableHeader>
-                {['API', 'Tier', 'State', 'Request', 'Action'].map((h, i) => (
-                  <Column key={h} id={h} isRowHeader={i === 0}>
-                    {h}
+                {COLUMNS.map((c, i) => (
+                  <Column
+                    key={c.name}
+                    id={c.name}
+                    isRowHeader={i === 0}
+                    style={{ width: c.width }}
+                  >
+                    {c.name}
                   </Column>
                 ))}
               </TableHeader>
@@ -380,7 +400,7 @@ export function Switchboard(props: {
                         {row.tier === 'uncataloged' ? (
                           <StatusChip
                             status="red"
-                            label="UNCATALOGED / DRIFT"
+                            label={statusLabel('UNCATALOGED_DRIFT')}
                           />
                         ) : (
                           <Text>{row.tier}</Text>

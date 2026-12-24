@@ -22,6 +22,7 @@ import {
   StatusChip,
 } from '@gcp-backstage/backstage-plugin-gcp-core-react';
 import { gcpApiAllowlistApiRef } from '../api/AllowlistClient';
+import { statusLabel } from '../statusLabels';
 import { ErrorPanel, httpsUrl, WRAPPED } from './shared';
 
 /** Refresh interval of the history while a request is still moving (merge request, pipeline, approval). */
@@ -49,14 +50,6 @@ const COLOUR: Record<GitOpsTrackingStatus, RagStatus> = {
   UNKNOWN: 'grey',
   DRY_RUN: 'grey',
 };
-
-const LABEL: Partial<Record<GitOpsTrackingStatus, string>> = {
-  DRY_RUN: 'DRY RUN (nothing sent)',
-  MERGED: 'MERGED (apply not observed yet)',
-  APPLIED: 'APPLIED (seen in the live state)',
-};
-
-const label = (status: GitOpsTrackingStatus) => LABEL[status] ?? status;
 
 /** `2026-12-06 10:00 UTC`: the same on every browser, whatever its locale. */
 export function formatUtc(iso: string): string {
@@ -204,7 +197,7 @@ export function ChangeHistory(props: {
               <Cell>
                 <StatusChip
                   status={COLOUR[item.gitopsStatus] ?? 'grey'}
-                  label={label(item.gitopsStatus)}
+                  label={statusLabel(item.gitopsStatus)}
                 />
               </Cell>
               <Cell>
