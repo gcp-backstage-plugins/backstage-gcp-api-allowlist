@@ -18,6 +18,7 @@ import { ChangeHistory } from './ChangeHistory';
 import { ExceptionRequestDialog } from './ExceptionRequestDialog';
 import { ProjectSelector } from './ProjectSelector';
 import { ErrorPanel, httpsUrl, WRAPPED } from './shared';
+import { statusLabel } from '../statusLabels';
 import { StagedToggles, Switchboard } from './Switchboard';
 
 type DialogState =
@@ -37,7 +38,7 @@ function LastChange(props: { request: ChangeRequestView }) {
   } else if (request.status === 'PENDING_APPROVAL') {
     text = 'Exception requested: waiting for an admin';
   } else {
-    text = `Request ${request.status}`;
+    text = `Request status: ${statusLabel(request.status)}`;
   }
   return (
     <Box role="status" aria-label="Last change" my="2">
