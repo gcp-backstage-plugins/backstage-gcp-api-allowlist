@@ -53,10 +53,51 @@ request is still moving): no background job refreshes them yet ([ADR 0007](docs/
 
 ## How it works
 
-![Planned architecture (nothing shipped yet): the allowlist catalog in the adopter's Git feeds the backend plugin (catalog sync, REST v1, drift job, permissions), which uses the pure engines (merge, drift, diff, patchers) of the common and node packages, stores requests, exceptions, drift and audit in PostgreSQL, and serves the frontend plugin; below, the Service Usage API is read through the gcp-core service, which also opens merge or pull requests in the adopter's IaC repository and records tickets in the optional ITSM](docs/diagrams/architecture.svg)
+### An API change, step by step
 
-<!-- Source: docs/diagrams/architecture.json → `python3 .harness/scripts/diagrams-render.py` → .excalidraw (scene,
-     editable on excalidraw.com, Excalifont) and .svg. Commit the three files together. -->
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/diagrams/functional-dark.svg">
+  <img src="docs/diagrams/functional.svg" width="100%" alt="Path of an API change: a developer signed in to Backstage picks a project, sees each API on the switchboard with its catalog tier, live state and drift, reviews a batch of allowed APIs and applies it; the server checks it or refuses it, patches the project's IaC file, then either records the diff only (shadow mode, the default) or opens a merge or pull request; once the adopter's pipeline has applied it, the change history shows it as applied. A restricted API becomes a pending exception request, with no approval screen yet">
+</picture>
+
+1. **Pick a project.** The list holds only the projects gcp-core lets you read.
+2. **Switchboard.** Each API shows its catalog tier (the catalog file is read from Git on a schedule), its live state
+   (read from the Google Cloud project) and its drift. Only `allowed` APIs have a switch; `forbidden` and `locked`
+   ones have none.
+3. **Restricted API.** You send an exception request with a justification. It is recorded as pending: the screen where
+   an admin approves it does not exist yet.
+4. **Review the batch**, then **Apply via GitOps**, with an optional reason.
+5. **Checks on the server**: permission, `configure` access to the project, catalog rules, no identical request
+   already open. A failed check refuses the batch and sends nothing.
+6. **Patch.** The backend edits only the API list in the project's IaC file. In **shadow mode, the default**, it stops
+   there: the diff goes to the audit log and nothing is sent.
+7. **Merge or pull request**, with shadow mode off, in your IaC repository. Your team reviews and merges it, and your
+   own pipeline applies it: the plugin never enables an API itself.
+8. **Change history** follows the request: `MERGED`, then `APPLIED` once the project really shows the change.
+
+### What it is made of
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/diagrams/architecture-dark.svg">
+  <img src="docs/diagrams/architecture.svg" width="100%" alt="Parts of the repository: the adopter kit helps your Backstage app install the packages of plugins/; the frontend calls the backend over REST; the backend uses the node and common packages and PostgreSQL; the common package generates schemas/. The packages use the gcp-core packages of a sibling repository, which reach GitLab or GitHub, the Service Usage API (read only) and an optional ITSM tool. Workflows and scripts check the repository">
+</picture>
+
+| Part | What it does | Where |
+|---|---|---|
+| Frontend | the page: project selector, switchboard, batch review, exception request, change history; calls the backend over REST | `plugins/gcp-api-allowlist` |
+| Backend | REST routes, scheduled catalog sync, live state of the projects, change requests, health route | `plugins/gcp-api-allowlist-backend` |
+| Node library | the patcher contract and the built-in patchers: tfvars, YAML and JSON lists | `plugins/gcp-api-allowlist-node` |
+| Common library | contracts, permissions and pure engines, used by the other three packages | `plugins/gcp-api-allowlist-common` |
+| Catalog schema | the public JSON Schema of the catalog, generated from the common package | `schemas/` |
+| Adopter kit | example configuration, wiring, read-only IAM in Terraform, catalog validation in CI | `templates/`, `HOW_TO_INTEGRATE.md` |
+| Checks | documentation, genericity, types, lint, tests, build, generated files | `.github/workflows/`, `scripts/` |
+| PostgreSQL | the synced catalog, the requests, the audit log and the job runs | your Backstage database |
+| gcp-core packages | project access, Google clients, GitOps, ITSM and UI kit; every call below goes through them | [backstage-gcp-core](https://github.com/gcp-backstage-plugins/backstage-gcp-core) |
+| GitLab or GitHub | holds the catalog and the IaC files, receives the merge or pull requests | yours |
+| Service Usage API | lists the enabled APIs of a project, read only | Google Cloud |
+| ITSM tool, optional | receives a ticket for each change request opened | yours |
+
+Both diagrams are generated from code: [docs/diagrams/README.md](docs/diagrams/README.md).
 
 ## Progress
 
