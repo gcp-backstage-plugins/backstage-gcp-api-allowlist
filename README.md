@@ -6,7 +6,7 @@
 
 <p align="center">
   <strong>A Backstage plugin for governed, GitOps-driven self-service of Google Cloud APIs.</strong><br>
-  <sub>allowlist catalog · per-project switchboard · GitOps merge requests · exception workflow · drift monitor</sub>
+  <sub>allowlist catalog · per-project switchboard · GitOps merge requests · exception requests · drift on the switchboard</sub>
 </p>
 
 <p align="center"><sub>license <a href="LICENSE">Apache-2.0</a></sub></p>
@@ -29,9 +29,11 @@
 **TL;DR**: letting developers enable any Google Cloud API is a security and cost risk; asking the platform team for
 each one is slow. This plugin sits in between: a declarative **allowlist catalog** (allowed, restricted, forbidden,
 locked), a **switchboard** per project scoped by gcp-core, **batch changes applied as GitLab merge requests or
-GitHub pull requests** to your Terraform, YAML or JSON, an **exception workflow** for restricted APIs, a **drift
-monitor** and **KPIs**. Read-only on Google Cloud, shadow mode by default. Also known as an API whitelist or
-whitelisting tool; this project says allowlist. Status: **pre-alpha, LOT-001 in review** (see [Progress](#progress)).
+GitHub pull requests** to your Terraform, YAML or JSON, an **exception request** for restricted APIs and the
+**drift** of each project on its switchboard. Planned, not built yet: the exception approval queue and a scheduled
+drift scan (LOT-003), KPIs and CSV exports (LOT-004). Read-only on Google Cloud, shadow mode by default. Also known as
+an API whitelist or whitelisting tool; this project says allowlist. Status: **pre-alpha, LOT-001 in review** (see
+[Progress](#progress)).
 
 ## What it changes, concretely
 
@@ -40,9 +42,9 @@ whitelisting tool; this project says allowlist. Status: **pre-alpha, LOT-001 in 
 | Developers open a ticket for every API, or hold `serviceusage.services.enable` and enable anything | A **switchboard** offers only the APIs the catalog allows, per project and environment |
 | Which APIs are approved lives in a wiki page nobody reads | A **catalog in Git** (`kind: ApiAllowlistCatalog`, `schemas/api-allowlist-catalog.schema.json`), validated in CI, reviewed like code |
 | API changes are ClickOps, invisible to the IaC | Each change is a **merge or pull request** that patches only the list in your IaC file |
-| Restricted APIs (AI, GPU, data egress) need e-mails and spreadsheets | An **exception queue** with justification, approval, expiry and audit |
-| Nobody knows which projects run forbidden or uncataloged APIs | A scheduled **drift scan**: forbidden enabled, restricted without exception, locked disabled, uncataloged |
-| Compliance and adoption are guessed | **KPIs and CSV exports**: compliance rate, top APIs, lead time to apply |
+| Restricted APIs (AI, GPU, data egress) need e-mails and spreadsheets | An **exception request** with a justification, recorded as pending and audited; approval, expiry and the admin queue are planned (LOT-003) |
+| Nobody knows which projects run forbidden or uncataloged APIs | **Drift** on the switchboard, computed each time a project is read: forbidden enabled, restricted without exception, locked disabled, uncataloged; a scheduled scan across projects is planned (LOT-003) |
+| Compliance and adoption are guessed | Planned (LOT-004): **KPIs and CSV exports** (compliance rate, top APIs, lead time to apply) |
 
 **Change history statuses.** `MR_OPEN` (or `PIPELINE_RUNNING`) while the merge or pull request is open; `REJECTED`
 when it was closed without merge; `MERGED` once merged, while the project's live state does not show the batch yet;
@@ -70,7 +72,7 @@ request is still moving): no background job refreshes them yet ([ADR 0007](docs/
 5. **Checks on the server**: permission, `configure` access to the project, catalog rules, no identical request
    already open. A failed check refuses the batch and sends nothing.
 6. **Patch.** The backend edits only the API list in the project's IaC file. In **shadow mode, the default**, it stops
-   there: the diff goes to the audit log and nothing is sent.
+   there: the diff goes to the audit log, the history shows a dry run, and nothing is sent.
 7. **Merge or pull request**, with shadow mode off, in your IaC repository. Your team reviews and merges it, and your
    own pipeline applies it: the plugin never enables an API itself.
 8. **Change history** follows the request: `MERGED`, then `APPLIED` once the project really shows the change.
