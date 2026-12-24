@@ -35,6 +35,17 @@ describe('ProjectSelector', () => {
     );
   });
 
+  it('lays the projects out in a list that holds only list items', () => {
+    render(
+      <ProjectSelector
+        projects={[PROJECT_A, PROJECT_B]}
+        onSelect={jest.fn()}
+      />,
+    );
+    const list = screen.getByRole('list');
+    expect(Array.from(list.children).map(c => c.tagName)).toEqual(['LI', 'LI']);
+  });
+
   it('marks the selected project and reports a new selection', () => {
     const onSelect = jest.fn();
     render(

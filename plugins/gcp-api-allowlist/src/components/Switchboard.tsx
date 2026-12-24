@@ -8,10 +8,26 @@ import {
   MergedApiRow,
 } from '@gcp-backstage/backstage-plugin-gcp-api-allowlist-common';
 import {
+  Box,
+  Button,
+  Cell,
+  Column,
+  Flex,
+  Link,
+  Row,
+  SearchField,
+  Select as BuiSelect,
+  Switch,
+  TableBody,
+  TableHeader,
+  TableRoot,
+  Text,
+} from '@backstage/ui';
+import {
   EmptyState,
   StatusChip,
 } from '@gcp-backstage/backstage-plugin-gcp-core-react';
-import { httpsUrl, MUTED } from './shared';
+import { httpsUrl, WRAPPED } from './shared';
 
 /** Staged toggles: service → wanted state. A service absent from the map is unchanged. */
 export type StagedToggles = Record<string, boolean>;
@@ -85,28 +101,28 @@ function Control(props: {
   // A disabled control cannot take the focus, so a title alone is out of keyboard reach: the reason is text.
   const reason = (shown: boolean) =>
     shown && why ? (
-      <div id={whyId} style={{ fontSize: '0.85em' }}>
+      <Text as="div" id={whyId} variant="body-small">
         {why}
-      </div>
+      </Text>
     ) : null;
   // The control states the rule only when the live state follows it; drift is said as it is (state and drift
   // columns), never hidden behind the rule.
   if (row.tier === 'forbidden') {
     return isEnabled(row) ? (
-      <span>No change here: ask the platform team.</span>
+      <Text>No change here: ask the platform team.</Text>
     ) : (
-      <span title={REASON_TEXT.forbidden}>Locked off</span>
+      <Text title={REASON_TEXT.forbidden}>Locked off</Text>
     );
   }
   if (row.tier === 'locked') {
     return row.state === 'DISABLED' ? (
-      <span>
+      <Text>
         {row.hint === 'locked-disabled'
           ? 'Disabled on this project: ask the platform team.'
           : 'No change here (platform baseline).'}
-      </span>
+      </Text>
     ) : (
-      <span title={REASON_TEXT.locked}>Locked on</span>
+      <Text title={REASON_TEXT.locked}>Locked on</Text>
     );
   }
   if (row.tier === 'uncataloged') {
@@ -116,24 +132,26 @@ function Control(props: {
     const enabled = isEnabled(row);
     if (enabled && row.action !== 'request-exception') {
       return (
-        <span title="Restricted API enabled on this project (approved exception or drift); changes go through an admin.">
+        <Text title="Restricted API enabled on this project (approved exception or drift); changes go through an admin.">
           Enabled{row.exception ? ' (exception)' : ''}
-        </span>
+        </Text>
       );
     }
     const offered = row.action === 'request-exception';
     return (
       <>
-        <button
-          type="button"
-          disabled={!offered}
-          title={offered ? row.approvalGuidance : why}
-          aria-label={`Request exception: ${row.displayName}`}
-          aria-describedby={!offered && why ? whyId : undefined}
-          onClick={() => props.onRequestException(row)}
-        >
-          Request exception
-        </button>
+        {/* The span carries the tooltip: the library's button takes none. */}
+        <span title={offered ? row.approvalGuidance : why}>
+          <Button
+            variant="secondary"
+            isDisabled={!offered}
+            aria-label={`Request exception: ${row.displayName}`}
+            aria-describedby={!offered && why ? whyId : undefined}
+            onPress={() => props.onRequestException(row)}
+          >
+            Request exception
+          </Button>
+        </span>
         {reason(!offered)}
       </>
     );
@@ -143,22 +161,20 @@ function Control(props: {
   const offered = row.action === 'toggle';
   return (
     <>
-      <input
-        type="checkbox"
-        role="switch"
-        aria-label={row.displayName}
-        checked={checked}
-        aria-checked={checked}
-        disabled={!offered}
-        title={offered ? undefined : why}
-        aria-describedby={!offered && why ? whyId : undefined}
-        onChange={() =>
-          props.onStage(
-            row.service,
-            props.staged === undefined ? !live : undefined,
-          )
-        }
-      />
+      <span title={offered ? undefined : why}>
+        <Switch
+          aria-label={row.displayName}
+          isSelected={checked}
+          isDisabled={!offered}
+          aria-describedby={!offered && why ? whyId : undefined}
+          onChange={() =>
+            props.onStage(
+              row.service,
+              props.staged === undefined ? !live : undefined,
+            )
+          }
+        />
+      </span>
       {reason(!offered)}
     </>
   );
@@ -195,6 +211,9 @@ function matches(row: MergedApiRow, f: Filters): boolean {
   return true;
 }
 
+/** Key of the "All" option: no tier, state or cost is spelled so. */
+const ALL = '_all';
+
 function Select(props: {
   label: string;
   value: string;
@@ -202,20 +221,16 @@ function Select(props: {
   onChange: (value: string) => void;
 }) {
   return (
-    <label style={{ display: 'flex', flexDirection: 'column' }}>
-      {props.label}
-      <select
-        value={props.value}
-        onChange={e => props.onChange(e.target.value)}
-      >
-        <option value="">All</option>
-        {props.options.map(o => (
-          <option key={o} value={o}>
-            {o}
-          </option>
-        ))}
-      </select>
-    </label>
+    <BuiSelect
+      label={props.label}
+      options={[
+        { value: ALL, label: 'All' },
+        ...props.options.map(o => ({ value: o, label: o })),
+      ]}
+      value={props.value || ALL}
+      onChange={key => props.onChange(key === ALL ? '' : String(key))}
+      style={{ flex: '1 1 9rem', maxWidth: '14rem' }}
+    />
   );
 }
 
@@ -254,18 +269,14 @@ export function Switchboard(props: {
     props.warnings.filter(w => w.service === service);
 
   return (
-    <div>
-      <div
-        style={{ display: 'flex', gap: 12, flexWrap: 'wrap', margin: '8px 0' }}
-      >
-        <label style={{ display: 'flex', flexDirection: 'column' }}>
-          Search
-          <input
-            type="search"
-            value={filters.search}
-            onChange={e => set('search')(e.target.value)}
-          />
-        </label>
+    <Flex direction="column" gap="3">
+      <Flex gap="3" align="end" style={{ flexWrap: 'wrap' }}>
+        <SearchField
+          label="Search"
+          value={filters.search}
+          onChange={set('search')}
+          style={{ flex: '1 1 12rem', maxWidth: '18rem' }}
+        />
         <Select
           label="Tier"
           value={filters.tier}
@@ -290,7 +301,7 @@ export function Switchboard(props: {
           options={['low', 'medium', 'high']}
           onChange={set('cost')}
         />
-      </div>
+      </Flex>
       {groups.length === 0 && (
         <EmptyState
           title="No API matches the filters"
@@ -298,92 +309,114 @@ export function Switchboard(props: {
         />
       )}
       {groups.map(([category, rows]) => (
-        <section key={category}>
-          <h3>{category}</h3>
-          <table style={{ width: '100%', borderCollapse: 'collapse' }}>
-            <thead>
-              <tr>
-                <th scope="col">API</th>
-                <th scope="col">Tier</th>
-                <th scope="col">State</th>
-                <th scope="col">Request</th>
-                <th scope="col" style={{ textAlign: 'right' }}>
-                  Action
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map(row => {
-                const staged = props.staged[row.service];
-                const docs = httpsUrl(row.docsUrl);
-                const rowWarnings = warningsOf(row.service);
-                return (
-                  <tr
-                    key={row.service}
-                    data-service={row.service}
-                    style={{ borderBottom: `1px solid ${MUTED}` }}
-                  >
-                    <td>
-                      <div>
-                        <strong>{row.displayName}</strong>{' '}
-                        {row.displayName !== row.service && (
-                          <code>{row.service}</code>
-                        )}
-                      </div>
-                      {row.description && <div>{row.description}</div>}
-                      {row.dependencies.length > 0 && (
-                        <div style={{ color: MUTED }}>
-                          Depends on {row.dependencies.join(', ')}
-                        </div>
-                      )}
-                      {docs && (
-                        <a
-                          href={docs}
-                          target="_blank"
-                          rel="noreferrer noopener"
+        <Box as="section" key={category}>
+          <Text as="h3" variant="title-x-small" weight="bold">
+            {category}
+          </Text>
+          <Box style={{ overflowX: 'auto' }}>
+            <TableRoot aria-label={category} style={{ tableLayout: 'auto' }}>
+              <TableHeader>
+                {['API', 'Tier', 'State', 'Request', 'Action'].map((h, i) => (
+                  <Column key={h} id={h} isRowHeader={i === 0}>
+                    {h}
+                  </Column>
+                ))}
+              </TableHeader>
+              <TableBody>
+                {rows.map(row => {
+                  const staged = props.staged[row.service];
+                  const docs = httpsUrl(row.docsUrl);
+                  const rowWarnings = warningsOf(row.service);
+                  return (
+                    <Row
+                      key={row.service}
+                      id={row.service}
+                      textValue={row.displayName}
+                      data-service={row.service}
+                    >
+                      <Cell>
+                        <Box
+                          style={{
+                            ...WRAPPED,
+                            minWidth: '9rem',
+                            maxWidth: '28rem',
+                          }}
                         >
-                          Documentation
-                        </a>
-                      )}
-                      {rowWarnings.length > 0 && (
-                        <div role="alert">
-                          {rowWarnings.map(w => (
-                            <div key={w.code}>{warningText(w)}</div>
-                          ))}
-                        </div>
-                      )}
-                    </td>
-                    <td>
-                      {row.tier === 'uncataloged' ? (
-                        <StatusChip status="red" label="UNCATALOGED / DRIFT" />
-                      ) : (
-                        <span>{row.tier}</span>
-                      )}
-                      {row.costImpact && <span> · cost {row.costImpact}</span>}
-                    </td>
-                    <td>
-                      <div>{STATE_TEXT[row.state]}</div>
-                      {row.drift && <div>{driftText(row.drift)}</div>}
-                    </td>
-                    <td>
-                      <PendingChip row={row} />
-                      {staged !== undefined && <span> staged</span>}
-                    </td>
-                    <td style={{ textAlign: 'right' }}>
-                      <Control
-                        row={row}
-                        staged={staged}
-                        onStage={props.onStage}
-                        onRequestException={props.onRequestException}
-                      />
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </section>
+                          <Text as="div">
+                            <strong>{row.displayName}</strong>{' '}
+                            {row.displayName !== row.service && (
+                              <code>{row.service}</code>
+                            )}
+                          </Text>
+                          {row.description && (
+                            <Text as="div">{row.description}</Text>
+                          )}
+                          {row.dependencies.length > 0 && (
+                            <Text as="div" variant="body-small">
+                              Depends on {row.dependencies.join(', ')}
+                            </Text>
+                          )}
+                          {docs && (
+                            <Link
+                              href={docs}
+                              target="_blank"
+                              rel="noreferrer noopener"
+                            >
+                              Documentation
+                            </Link>
+                          )}
+                          {rowWarnings.length > 0 && (
+                            <div role="alert">
+                              {rowWarnings.map(w => (
+                                <Text as="div" weight="bold" key={w.code}>
+                                  {warningText(w)}
+                                </Text>
+                              ))}
+                            </div>
+                          )}
+                        </Box>
+                      </Cell>
+                      <Cell>
+                        {row.tier === 'uncataloged' ? (
+                          <StatusChip
+                            status="red"
+                            label="UNCATALOGED / DRIFT"
+                          />
+                        ) : (
+                          <Text>{row.tier}</Text>
+                        )}
+                        {row.costImpact && (
+                          <Text> · cost {row.costImpact}</Text>
+                        )}
+                      </Cell>
+                      <Cell>
+                        <Text as="div">{STATE_TEXT[row.state]}</Text>
+                        {row.drift && (
+                          <Text as="div">{driftText(row.drift)}</Text>
+                        )}
+                      </Cell>
+                      <Cell>
+                        <PendingChip row={row} />
+                        {staged !== undefined && <Text> staged</Text>}
+                      </Cell>
+                      <Cell>
+                        <Flex direction="column" align="start" gap="1">
+                          <Control
+                            row={row}
+                            staged={staged}
+                            onStage={props.onStage}
+                            onRequestException={props.onRequestException}
+                          />
+                        </Flex>
+                      </Cell>
+                    </Row>
+                  );
+                })}
+              </TableBody>
+            </TableRoot>
+          </Box>
+        </Box>
       ))}
-    </div>
+    </Flex>
   );
 }

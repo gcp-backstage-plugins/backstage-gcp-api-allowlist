@@ -4,6 +4,10 @@ import {
   AllowlistApiError,
   gcpApiAllowlistApiRef,
 } from '../api/AllowlistClient';
+import {
+  pressKey,
+  pressWhilePending,
+} from '../__testUtils__/pressWhilePending';
 import { mockApi, request, rows, ID_A } from '../testing/fixtures';
 import { BatchReviewDialog } from './BatchReviewDialog';
 
@@ -113,6 +117,18 @@ describe('BatchReviewDialog', () => {
     expect(
       screen.getByRole('button', { name: 'Apply via GitOps' }),
     ).toBeEnabled();
+  });
+
+  it('keeps the focus on the submit button while the call runs: one submit, and Escape closes', async () => {
+    const api = mockApi();
+    const { onClose } = renderDialog(api);
+    await pressWhilePending(
+      screen.getByRole('button', { name: 'Apply via GitOps' }),
+      api.submitChanges as jest.Mock,
+    );
+    expect(await screen.findByRole('alert')).toBeInTheDocument();
+    pressKey('Escape');
+    expect(onClose).toHaveBeenCalled();
   });
 
   it('says that nothing is sent in shadow mode', () => {
