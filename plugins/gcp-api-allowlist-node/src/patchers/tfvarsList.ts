@@ -1,5 +1,11 @@
 import { PatchError } from './errors';
-import { nextList } from './list';
+import {
+  findNestedList,
+  strictTokens,
+  type Token,
+  type TokenKind,
+} from './hclPath';
+import { keyPath, nextList } from './list';
 
 // `tfvars-list` (spec §5.1, ADR 0005): rewrites one list variable of a Terraform variable definitions file
 // (`name = [ "a", "b" ]`, https://developer.hashicorp.com/terraform/language/values/variables#variable-definitions-tfvars-files).
@@ -11,6 +17,8 @@ import { nextList } from './list';
 // https://developer.hashicorp.com/terraform/language/expressions/strings#heredoc-strings) are read as one opaque token,
 // so that text inside one is never taken for the variable. An unterminated heredoc is refused.
 // A disable of a variable the file does not have is a no-op (nothing to remove).
+// A dotted name (`project.services`) is a list inside an object: `hclPath.ts` finds it, nothing is ever appended,
+// and the list is left alone when the change does not alter what it holds.
 
 /** An HCL identifier (https://developer.hashicorp.com/terraform/language/syntax/configuration#identifiers), ASCII subset. */
 export const HCL_IDENTIFIER = /^[A-Za-z_][A-Za-z0-9_-]*$/;
@@ -32,14 +40,6 @@ function heredocEnd(source: string, start: number): number {
     lineFrom = lineTo + 1;
   }
   throw new PatchError('parse-error', 'unterminated heredoc');
-}
-
-type TokenKind = 'string' | 'comment' | 'newline' | 'punct' | 'ident' | 'other';
-interface Token {
-  kind: TokenKind;
-  start: number;
-  end: number;
-  text: string;
 }
 
 function tokenize(source: string): Token[] {
@@ -122,6 +122,20 @@ export function patchTfvarsList(
   apisToEnable: readonly string[],
   apisToDisable: readonly string[],
 ): string {
+  if (variableName.includes('.')) {
+    const tokens = strictTokens(source);
+    const open = findNestedList(tokens, keyPath(variableName));
+    return editList(
+      source,
+      tokens,
+      open,
+      variableName,
+      apisToEnable,
+      apisToDisable,
+      true,
+    );
+  }
+
   const eol = source.includes('\r\n') ? '\r\n' : '\n';
   const tokens = tokenize(source);
   const significant = (from: number) => {
@@ -164,6 +178,31 @@ export function patchTfvarsList(
     return `${source}${prefix}${variableName} = ${block}${eol}`;
   }
 
+  return editList(
+    source,
+    tokens,
+    open,
+    variableName,
+    apisToEnable,
+    apisToDisable,
+    false,
+  );
+}
+
+/**
+ * Rewrites the list whose `[` is `tokens[open]`. `nested` is the stricter reading of a dotted name: items are plain
+ * strings separated by commas, and a change that leaves the set of services as it is changes nothing.
+ */
+function editList(
+  source: string,
+  tokens: Token[],
+  open: number,
+  variableName: string,
+  apisToEnable: readonly string[],
+  apisToDisable: readonly string[],
+  nested: boolean,
+): string {
+  const eol = source.includes('\r\n') ? '\r\n' : '\n';
   // Items, their comments, up to the matching bracket.
   const items: Item[] = [];
   let pending: string[] = [];
@@ -171,6 +210,7 @@ export function patchTfvarsList(
   let sameLine = false;
   let close = -1;
   let firstContent = -1;
+  let separated = true;
   for (let k = open + 1; k < tokens.length; k++) {
     const t = tokens[k];
     if (t.kind === 'newline') {
@@ -182,13 +222,29 @@ export function patchTfvarsList(
       close = k;
       break;
     }
-    if (t.kind === 'punct' && t.text === ',') continue;
+    if (t.kind === 'punct' && t.text === ',') {
+      if (nested && separated) {
+        throw new PatchError('parse-error', 'a comma without an item');
+      }
+      separated = true;
+      continue;
+    }
     if (t.kind === 'comment') {
       if (last && sameLine) last.inline.push(t.text);
       else pending.push(t.text);
       continue;
     }
     if (t.kind === 'string') {
+      if (nested && /\\|(?<!\$)\$\{|(?<!%)%\{/.test(t.text)) {
+        throw new PatchError(
+          'unsupported-item',
+          `${variableName} holds a string with an escape or a template`,
+        );
+      }
+      if (nested && !separated) {
+        throw new PatchError('parse-error', 'two items without a comma');
+      }
+      separated = false;
       last = { value: t.text.slice(1, -1), before: pending, inline: [] };
       items.push(last);
       pending = [];
@@ -215,6 +271,21 @@ export function patchTfvarsList(
       known.inline.push(...item.inline);
     } else kept.set(item.value, item);
   }
+  if (nested) {
+    // Nothing to add, nothing to remove: not even the order changes.
+    const same =
+      list.length === kept.size && list.every(value => kept.has(value));
+    if (same) return source;
+    // A line comment would swallow what duplicates put after it on the same line, and leak a multi-line one.
+    for (const { inline } of kept.values()) {
+      if (inline.slice(0, -1).some(c => !c.startsWith('/*'))) {
+        throw new PatchError(
+          'parse-error',
+          'the comments of a duplicated service cannot share a line',
+        );
+      }
+    }
+  }
   const ordered = list.map(
     value => kept.get(value) ?? { value, before: [], inline: [] },
   );
@@ -227,7 +298,7 @@ export function patchTfvarsList(
       lineStart(source, openToken.start);
   const itemIndent = multiline
     ? indentAt(source, tokens[firstContent].start)
-    : `${baseIndent}  `;
+    : `${baseIndent}${nested && baseIndent.includes('\t') ? '\t' : '  '}`;
   const block = render(ordered, pending, baseIndent, itemIndent, eol);
   return (
     source.slice(0, openToken.start) + block + source.slice(tokens[close].end)

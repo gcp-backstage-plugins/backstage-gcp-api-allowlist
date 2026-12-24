@@ -34,6 +34,6 @@ export interface GcpApiGitOpsPatcher {
 export interface BuiltInPatcherOptions {
   /** `filePathTemplate`, with `{projectId}` and `{environment}`. */
   filePathTemplate: string;
-  /** `variableName`: the tfvars variable, or the dotted key path for `yaml-list` and `json-list`. */
+  /** `variableName`: the list's name, or its dotted path (inside an object for `tfvars-list`). */
   variableName: string;
 }

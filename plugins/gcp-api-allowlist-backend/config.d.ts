@@ -75,7 +75,8 @@ export interface Config {
       filePathTemplate?: string;
       /**
        * Name of the list: the Terraform variable (`tfvars-list`), the dotted key path (`yaml-list`) or the dotted
-       * JSON path (`json-list`).
+       * JSON path (`json-list`). With `tfvars-list` a dotted path (`project.services`) names a list inside an object;
+       * a path that is missing or there twice fails the change, and no block is appended.
        * @default "activate_apis"
        */
       variableName?: string;
