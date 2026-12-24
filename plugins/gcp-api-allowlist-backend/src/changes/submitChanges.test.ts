@@ -48,6 +48,7 @@ const TFVARS = 'activate_apis = [\n  "locked.googleapis.com",\n]\n';
 
 function setup(
   options: {
+    variableName?: string;
     shadowMode?: boolean;
     gitops?: GcpGitOpsProvider;
     itsm?: GcpItsmHook;
@@ -60,7 +61,6 @@ function setup(
     catalog?: LoadedCatalog;
     /** APIs enabled on the project besides the locked one (the simulated Service Usage). */
     enabled?: string[];
-    variableName?: string;
   } = {},
 ) {
   const projectId = options.projectId ?? PROJECT_A;
@@ -140,41 +140,6 @@ const ENABLE_ALLOWED = {
   toggles: [{ service: 'allowed.googleapis.com', enable: true }],
   reason: 'needed for a feature',
 };
-
-describe('tfvars-list with a dotted variableName (#60)', () => {
-  const dotted = (content: string) => {
-    const gitops = createSimulatedGitOpsProvider({
-      files: { [REPO]: { [FILE]: content } },
-    });
-    return { ...setup({ gitops, variableName: 'project.services' }), gitops };
-  };
-
-  it('opens a request that changes only the list inside the object', async () => {
-    const file =
-      'project = {\n  name     = "demo"\n  services = ["locked.googleapis.com"]\n}\n';
-    const { submitter, gitops } = dotted(file);
-
-    await submitter.submit(USER, PROJECT_A, ENABLE_ALLOWED, {
-      mayToggle: true,
-    });
-
-    expect(gitops.requests[0].mutations[0].apply(file)).toBe(
-      'project = {\n  name     = "demo"\n  services = [\n    "allowed.googleapis.com",\n    "locked.googleapis.com",\n  ]\n}\n',
-    );
-  });
-
-  it('refuses a file without the path, and opens nothing', async () => {
-    const { submitter, gitops } = dotted('activate_apis = []\n');
-
-    await expect(
-      submitter.submit(USER, PROJECT_A, ENABLE_ALLOWED, { mayToggle: true }),
-    ).rejects.toMatchObject({
-      code: 'CONFLICT',
-      details: { reason: 'invalid-path', file: FILE },
-    });
-    expect(gitops.requests).toHaveLength(0);
-  });
-});
 
 describe('createChangeSubmitter', () => {
   it('opens one change request with only the target file, a deterministic branch, and records it', async () => {
@@ -1128,5 +1093,40 @@ ${[...on, ...off]
       PROJECT_A,
       'configure',
     );
+  });
+});
+
+describe('tfvars-list with a dotted variableName (#60)', () => {
+  const dotted = (content: string) => {
+    const gitops = createSimulatedGitOpsProvider({
+      files: { [REPO]: { [FILE]: content } },
+    });
+    return { ...setup({ gitops, variableName: 'project.services' }), gitops };
+  };
+
+  it('opens a request that changes only the list inside the object', async () => {
+    const file =
+      'project = {\n  name     = "demo"\n  services = ["locked.googleapis.com"]\n}\n';
+    const { submitter, gitops } = dotted(file);
+
+    await submitter.submit(USER, PROJECT_A, ENABLE_ALLOWED, {
+      mayToggle: true,
+    });
+
+    expect(gitops.requests[0].mutations[0].apply(file)).toBe(
+      'project = {\n  name     = "demo"\n  services = [\n    "allowed.googleapis.com",\n    "locked.googleapis.com",\n  ]\n}\n',
+    );
+  });
+
+  it('refuses a file without the path, and opens nothing', async () => {
+    const { submitter, gitops } = dotted('activate_apis = []\n');
+
+    await expect(
+      submitter.submit(USER, PROJECT_A, ENABLE_ALLOWED, { mayToggle: true }),
+    ).rejects.toMatchObject({
+      code: 'CONFLICT',
+      details: { reason: 'invalid-path', file: FILE },
+    });
+    expect(gitops.requests).toHaveLength(0);
   });
 });
