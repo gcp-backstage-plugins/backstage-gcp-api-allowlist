@@ -28,9 +28,10 @@ Patchers in `-node`, behind the `GcpApiGitOpsPatcher` contract of spec §5.1 and
 - Every patcher is surgical: only the list's text changes, the rest of the file is kept byte for byte; a disable on
   a list the file does not have changes nothing.
 - `tfvars-list`: rewrites one list variable of a `.tfvars` file (an HCL identifier); heredocs are opaque; the list
-  is written sorted, de-duplicated, one item per line. A dotted name is a list inside an object (#60): it is read
-  strictly, the change is refused when the path is missing or ambiguous or the file cannot be read safely, nothing is
-  appended, and a change that leaves the set as it is leaves the file as it is.
+  is written sorted, de-duplicated, one item per line. The file is read strictly: the change is refused when it
+  cannot be read safely, and comments are never merged (#75). A dotted name is a list inside an object (#60): the
+  change is refused when the path is missing or ambiguous, nothing is appended, and a change that leaves the set as it
+  is leaves the file as it is.
 - `yaml-list`: rewrites a sequence at a dotted key path (source ranges from the `yaml` library); kept items keep
   their line, comment lines move with their item.
 - `json-list`: rewrites an array at a dotted path, one item per line, indented like the file.

@@ -1,6 +1,7 @@
 import { PatchError } from './errors';
 
-// Finds the list at a dotted path (`project.services`) in a `.tfvars` file, for `tfvars-list` (ADR 0005).
+// The strict reader of `tfvars-list` (ADR 0005): the tokens of a `.tfvars` file, and the list at a dotted path
+// (`project.services`).
 // It reads only what it can read safely and refuses the rest: the file is a sequence of `name = value` lines, each
 // object on the path is written as `{ ... }`, its keys are names or plain quoted strings, its items are separated by
 // a new line or a comma. Values off the path are skipped by balancing brackets; strings, template sequences,
@@ -76,7 +77,12 @@ function heredocEnd(source: string, start: number): number {
     let lineTo = source.indexOf('\n', lineFrom);
     if (lineTo < 0) lineTo = source.length;
     const line = source.slice(lineFrom, lineTo).replace(/\r$/, '');
-    if (line.trim() === open[1]) return lineFrom + line.length;
+    if (line.trim() === open[1]) {
+      if (line.replace(/^[ \t]+|[ \t]+$/g, '') !== open[1]) {
+        throw refuse('a heredoc end with unusual spaces');
+      }
+      return lineFrom + line.length;
+    }
     if (INTERPOLATION.test(line)) {
       throw refuse('a heredoc with a template sequence');
     }
