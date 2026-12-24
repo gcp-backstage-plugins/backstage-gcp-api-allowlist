@@ -114,7 +114,16 @@ removes nothing. The change fails, and nothing is written, when:
 - the file is more than `name = value` lines, or holds something the patcher cannot read safely: a key written as an
   expression, or a heredoc or a string with a `${...}` too complex to follow.
 
-With a plain name, a variable the file does not have is still appended.
+With a plain name, a variable the file does not have is still appended. The file is read as strictly as with a
+dotted path, so a plain name also fails the change, and writes nothing, when:
+
+- the variable is not exactly a `[ ... ]` list (an index, a comparison or a condition follows it);
+- the list holds anything but plain quoted strings separated by commas;
+- the file holds something the patcher cannot read safely.
+
+With either kind of name, comments are never merged. Duplicate items with comments are kept as they are, or the
+change is refused: a service listed twice with comments on both can only be removed; remove one of the two lines
+in the repository to change anything else.
 
 ## Phase 4. IAM
 
