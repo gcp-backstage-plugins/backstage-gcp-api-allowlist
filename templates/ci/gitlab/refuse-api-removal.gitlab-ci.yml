@@ -1,7 +1,8 @@
-# Refuses a merge request of the GCP API allowlist plugin that removes a line, in YOUR IaC repository. REQUIRED before
-# auto-merge is switched on (HOW_TO_INTEGRATE.md, Auto-merge). Copy templates/ci/refuse-api-removal.sh to ci/ there,
-# include this file from .gitlab-ci.yml, and turn on "Pipelines must succeed". Set the branch prefix below to
-# `gitops.branchPrefix` if you changed it. Pin the image by digest in your copy, as your registry policy requires.
+# Refuses a merge request of the GCP API allowlist plugin that removes a line, in YOUR IaC repository. A second
+# protection with auto-merge on; when it is required: HOW_TO_INTEGRATE.md, Auto-merge. Copy
+# templates/ci/refuse-api-removal.sh to ci/ there, include this file from .gitlab-ci.yml, and turn on "Pipelines must
+# succeed". Set the branch prefix below to `gitops.branchPrefix` if you changed it. Pin the image by digest in your
+# copy, as your registry policy requires.
 refuse-api-removal:
   stage: test
   image: buildpack-deps:bookworm-scm

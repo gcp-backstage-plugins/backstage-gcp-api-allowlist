@@ -158,9 +158,17 @@ export type AutoMergeRefusal =
   | 'not-only-allowed'
   | 'catalog-unconfirmed'
   | 'file-change'
+  | 'file-unversioned'
   | 'not-announced';
 
 const FILE_CHANGED = 'file-changed';
+
+const fileChanged = () =>
+  new GcpCoreError(
+    'CONFLICT',
+    'the IaC file changed while the request was being prepared; send it again',
+    { reason: FILE_CHANGED },
+  );
 
 const ACTION = `${GCP_API_ALLOWLIST_PLUGIN_ID}.change`;
 
@@ -240,7 +248,7 @@ export function changeDescription(input: {
 
 /**
  * The ids of gcp-core's built-in ITSM hooks that write the details into a ticket body capped at 8000 characters
- * (gcp-core-node `itsm/real.ts` at commit a43f899: Jira `jira-dc` and `jira-cloud`, `gitlab-issue`, `github-issue`).
+ * (gcp-core-node `itsm/real.ts` at commit 2a22d71: Jira `jira-dc` and `jira-cloud`, `gitlab-issue`, `github-issue`).
  */
 export const CAPPED_ITSM_HOOKS: ReadonlySet<string> = new Set([
   'jira-dc',
@@ -251,7 +259,7 @@ export const CAPPED_ITSM_HOOKS: ReadonlySet<string> = new Set([
 
 /**
  * The `details` of the ITSM event. gcp-core writes them after the summary as `Details:` then one `<key>: <JSON>` line
- * per key (gcp-core-node `itsm/real.ts`, `userText`, at commit a43f899) and keeps at most
+ * per key (gcp-core-node `itsm/real.ts`, `userText`, at commit 2a22d71) and keeps at most
  * {@link FORGE_DESCRIPTION_MAX_LENGTH} characters of that text once inert (`inertText` / `inertBlock`, which cut the
  * rest with a `(truncated)` marker). The APIs listed are the first ones whose text fits that bound
  * ({@link inertBlockLengthBound}, the larger of the two), then "and n more" as the last entry of the list: the file
@@ -411,12 +419,12 @@ export function createChangeSubmitter(options: {
       try {
         return await options.gitops.openChangeRequest(input(firstAttempt + i));
       } catch (error) {
-        // Ours, thrown while gcp-core planned the change: nothing was written.
-        if (
-          error instanceof GcpCoreError &&
-          error.details?.reason === FILE_CHANGED
-        ) {
-          throw error;
+        // Nothing was written: gcp-core found the file moved since it was read (`file_moved`), or ours, thrown while
+        // gcp-core planned the change.
+        const reason = (error as { details?: { reason?: unknown } } | undefined)
+          ?.details?.reason;
+        if (reason === 'file_moved' || reason === FILE_CHANGED) {
+          throw fileChanged();
         }
         if (safeErrorSummary(error).code !== 'CONFLICT') {
           throw sanitizeProviderError(error, 'open-failed');
@@ -501,6 +509,8 @@ export function createChangeSubmitter(options: {
     after: string;
     apisToEnable: readonly string[];
     noneOpen: boolean;
+    /** The provider gave a version of the file read, so gcp-core can refuse to write over another one. */
+    versioned: boolean;
   }): Promise<AutoMergeRefusal | undefined> {
     const scope = scopeRefusal(
       settings.autoMerge!,
@@ -510,6 +520,7 @@ export function createChangeSubmitter(options: {
     // An environment gcp-core does not list is told last: the outcome `not_allowed` means nothing else was wrong.
     if (scope && scope !== 'environment-not-allowed') return scope;
     if (!input.noneOpen) return 'open-change';
+    if (!input.versioned) return 'file-unversioned';
     if (!addsOnly(input.before, input.after, input.apisToEnable)) {
       return 'file-change';
     }
@@ -572,14 +583,12 @@ export function createChangeSubmitter(options: {
       const noneOpen = await noOpenChange(
         await options.changes.listOpen(projectId),
       );
-      const before =
-        (
-          await options.gitops.readFileVersion(
-            settings.repository,
-            path,
-            settings.targetBranch,
-          )
-        )?.content ?? '';
+      const read = await options.gitops.readFileVersion(
+        settings.repository,
+        path,
+        settings.targetBranch,
+      );
+      const before = read?.content ?? '';
       if (before.trim() === '') return review;
       const after = options.patcher.applyPatch({
         projectId,
@@ -598,6 +607,7 @@ export function createChangeSubmitter(options: {
         after,
         apisToEnable: diff.apisToEnable,
         noneOpen,
+        versioned: Boolean(read?.version),
       });
       return { autoMerge: { mayMerge: !refusal } };
     } catch {
@@ -735,7 +745,7 @@ export function createChangeSubmitter(options: {
     // so that a reviewer sees which version of the file the diff applies to.
     let before: string;
     let baseCommitSha: string | undefined;
-    let version: { content: string; commitSha: string } | undefined;
+    let version: Awaited<ReturnType<GcpGitOpsProvider['readFileVersion']>>;
     try {
       version = await options.gitops.readFileVersion(
         settings.repository,
@@ -844,20 +854,20 @@ export function createChangeSubmitter(options: {
           after,
           apisToEnable: diff.apisToEnable,
           noneOpen,
+          versioned: Boolean(version?.version),
         })) ?? (batch.autoMerge === true ? undefined : 'not-announced');
     }
     const askAutoMerge = Boolean(autoMergeOn && !refusal);
-    // gcp-core reads the file again and writes ours over it: a file that moved since it was read would lose what
-    // changed. A change that lands between that read and the commit is not seen here (backstage-gcp-core#113).
+    // gcp-core writes nothing if the file is not the version read here (`expectedVersions`). The content is compared
+    // too, for a provider of the adopter that gives no version or does not check it.
+    const expectedVersions = version?.version
+      ? { [path]: version.version }
+      : undefined;
     const mutation = {
       path,
       apply: (current: string | undefined) => {
         if (current === before) return after;
-        throw new GcpCoreError(
-          'CONFLICT',
-          'the IaC file changed while the request was being prepared; send it again',
-          { reason: FILE_CHANGED },
-        );
+        throw fileChanged();
       },
     };
 
@@ -906,6 +916,7 @@ export function createChangeSubmitter(options: {
               }),
               commitMessage: title,
               mutations: [mutation],
+              ...(expectedVersions ? { expectedVersions } : {}),
               ...(askAutoMerge
                 ? { autoMerge: true, environment: project.environment }
                 : {}),

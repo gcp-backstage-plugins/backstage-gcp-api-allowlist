@@ -15,13 +15,18 @@ import {
   createBuiltInPatcher,
   gcpApiGitOpsPatcherExtensionPoint,
 } from '@gcp-backstage/backstage-plugin-gcp-api-allowlist-node';
-import type { ScopedGcpProject } from '@gcp-backstage/backstage-plugin-gcp-core-common';
+import {
+  GcpCoreError,
+  ScopedGcpProject,
+} from '@gcp-backstage/backstage-plugin-gcp-core-common';
 import {
   createGcpCoreService,
+  createSimulatedGitOpsProvider,
   createSimulatedServiceUsageClient,
   GcpGitOpsProvider,
   gcpCoreServiceRef,
 } from '@gcp-backstage/backstage-plugin-gcp-core-node';
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -31,6 +36,9 @@ import {
   describeWithPostgres,
 } from './database/testDatabase';
 import { gcpApiAllowlistPlugin } from './plugin';
+
+// Each test starts a backend and a database: slow on a loaded machine.
+jest.setTimeout(30_000);
 
 const api = (
   name: string,
@@ -88,15 +96,24 @@ interface Forge {
   state: 'open' | 'merged' | 'closed' | 'unreadable';
   /** A provider that gives no id for the request it opened. */
   noId?: boolean;
+  /** A provider that gives no version of what it reads. */
+  noVersion?: boolean;
+  /** What the next opening throws. */
+  refuseOpen?: Error;
+  attempts: number;
   opened: Array<{
     autoMerge?: boolean;
     environment?: string;
     description: string;
+    expectedVersions?: Record<string, string | null>;
   }>;
 }
 
 const enabling = (services: string[]) =>
   services.map(s => ({ service: `${s}.googleapis.com`, enable: true }));
+
+const versionOf = (content: string) =>
+  createHash('sha1').update(content).digest('hex');
 
 async function start(
   options: {
@@ -108,6 +125,7 @@ async function start(
     filePathTemplate?: string;
     /** `gitops.patcher` names one added by a backend module: the tfvars one under another id. */
     customPatcher?: boolean;
+    wrap?: (standIn: GcpGitOpsProvider) => GcpGitOpsProvider;
   } = {},
 ) {
   const { knex, drop } = await createTestDatabase();
@@ -119,13 +137,31 @@ async function start(
     outcome: 'enabled',
     state: 'open',
     opened: [],
+    attempts: 0,
   };
-  const provider: GcpGitOpsProvider = {
+  let provider: GcpGitOpsProvider = {
     id: 'stand-in',
     readFile: async () => forge.contentAtOpen ?? forge.content,
-    readFileVersion: async () => ({ content: forge.content, commitSha: 'c0' }),
+    readFileVersion: async () => ({
+      content: forge.content,
+      commitSha: 'c0',
+      ...(forge.noVersion ? {} : { version: versionOf(forge.content) }),
+    }),
     async openChangeRequest(input) {
+      forge.attempts += 1;
+      if (forge.refuseOpen) throw forge.refuseOpen;
       const current = forge.contentAtOpen ?? forge.content;
+      // As gcp-core's providers: a named file that is not what was read any more, nothing is written.
+      for (const [file, version] of Object.entries(
+        input.expectedVersions ?? {},
+      )) {
+        if (version !== versionOf(current)) {
+          throw new GcpCoreError('CONFLICT', 'moved', {
+            reason: 'file_moved',
+            paths: [file],
+          });
+        }
+      }
       const files = input.mutations.map(m => ({
         path: m.path,
         before: current,
@@ -135,6 +171,7 @@ async function start(
         autoMerge: input.autoMerge,
         environment: input.environment,
         description: input.description,
+        expectedVersions: input.expectedVersions,
       });
       const n = String(forge.opened.length);
       return {
@@ -157,6 +194,7 @@ async function start(
     },
     getPipelineStatus: async () => ({ state: 'running' }),
   };
+  if (options.wrap) provider = options.wrap(provider);
   const projects = [
     project(ID_A, 'env-a'),
     project(ID_B, options.projectEnvironment),
@@ -477,6 +515,74 @@ describeWithPostgres('auto-merge of allowed-tier change requests (#34)', () => {
     expect(res.status).toBe(409);
     expect(res.body.error.details).toMatchObject({ reason: 'file-changed' });
     expect(a.forge.opened).toEqual([]);
+  });
+
+  it('opens with the version of the file it read and decided on', async () => {
+    const a = await started();
+    await a.send(['alpha']);
+    expect(a.forge.opened[0].expectedVersions).toEqual({
+      'projects/env-a/proj-a/apis.auto.tfvars': versionOf(CONTENT),
+    });
+  });
+
+  it('never asks for a file the provider gives no version of', async () => {
+    const a = await started();
+    a.forge.noVersion = true;
+    expect((await a.preview(['alpha'])).body.autoMerge).toEqual({
+      mayMerge: false,
+    });
+    await notAsked(a, await a.send(['alpha']), 'file-unversioned');
+    expect(a.forge.opened[0].expectedVersions).toBeUndefined();
+  });
+
+  it('keeps another conflict of the provider a matter of branch names', async () => {
+    const a = await started();
+    a.forge.refuseOpen = new GcpCoreError('CONFLICT', 'exists', {
+      reason: 'branch_exists',
+    });
+    const res = await a.send(['alpha']);
+    expect(res.body.error.details).toMatchObject({ reason: 'branch-exists' });
+    expect(a.forge.attempts).toBe(3);
+  });
+
+  it('opens nothing, once, when the provider says the file moved', async () => {
+    const a = await started();
+    a.forge.refuseOpen = new GcpCoreError('CONFLICT', 'moved', {
+      reason: 'file_moved',
+    });
+    const res = await a.send(['alpha']);
+    expect(res.status).toBe(409);
+    expect(res.body.error.details).toMatchObject({ reason: 'file-changed' });
+    expect(a.forge.attempts).toBe(1);
+  });
+
+  it('undoes nothing that was merged between its reading and the opening, on the provider of gcp-core', async () => {
+    const file = 'projects/env-a/proj-a/apis.auto.tfvars';
+    const merged = CONTENT.replace(']', '  "zulu.googleapis.com",\n]');
+    const simulated = createSimulatedGitOpsProvider({
+      files: { 'infra/gcp': { [file]: CONTENT } },
+    });
+    const a = await started({
+      wrap: () => ({
+        ...simulated,
+        async openChangeRequest(input) {
+          // Somebody else's change, merged in between.
+          const other = await simulated.openChangeRequest({
+            ...input,
+            branch: 'other',
+            expectedVersions: undefined,
+            autoMerge: undefined,
+            mutations: [{ path: file, apply: () => merged }],
+          });
+          simulated.merge(other.changeRequest!);
+          return simulated.openChangeRequest(input);
+        },
+      }),
+    });
+    const res = await a.send(['alpha']);
+    expect(res.status).toBe(409);
+    expect(res.body.error.details).toMatchObject({ reason: 'file-changed' });
+    expect(await simulated.readFile('infra/gcp', file)).toBe(merged);
   });
 
   it.each([

@@ -335,17 +335,18 @@ new application is `user:default/guest` in `examples/org.yaml`, with no e-mail).
 Off by default. When on, a change request that only adds `allowed` APIs is set to merge by itself once the Git
 provider's own rules are met: **it may then be merged and applied without anybody reading it**.
 
-> **Do not switch it on in production yet.** The GitOps provider of the pinned gcp-core writes the whole file without
-> checking that the branch it writes to still holds what was read: an API merged by somebody else in that instant is
-> taken out again by the request
-> ([backstage-gcp-core#113](https://github.com/gcp-backstage-plugins/backstage-gcp-core/issues/113)). Wait for a
-> version of this plugin that pins a gcp-core with that condition. Until then, try it on a test repository only, and
-> only with the pipeline job below in place.
+The request is opened on the file the plugin read and decided on: gcp-core is given its version, and writes nothing if
+the file moved since (the user sends again). A GitOps provider of your own must give that `version` and honour
+`expectedVersions`; a file without a version is never merged by itself. Once the request is open, the Git provider
+merges it with what was merged since: see gcp-core's `HOW_TO_INTEGRATE.md` (What a later merge does) for what each
+provider then tests.
 
-### Required first: the job that refuses a removal
+### Second protection: a job that refuses a removal
 
-Stop and ask the owner of the IaC repository to add it, and check that it fails on a request that removes an API,
-before anything is switched on.
+Recommended. **Required** when several requests can be merged close together and the provider does not test the merged
+result (GitLab merged results pipelines or merge trains; GitHub **Require branches to be up to date before merging**).
+The job compares each request with where it branched off; it does not test the merged result. Stop and ask the owner of
+the IaC repository to add it, and check that it fails on a request that removes an API.
 
 1. Copy [`templates/ci/refuse-api-removal.sh`](templates/ci/refuse-api-removal.sh) to `ci/` of the IaC repository.
 2. **GitLab**: include
@@ -387,7 +388,7 @@ that the provider's rules let through: those rules are what holds it. It never a
   on a version before 19.1.
 - **GitHub**: **Allow auto-merge**, and a ruleset on the target branch that requires at least one approval and
   dismisses stale approvals: a request there still waits for that approval.
-- **Recommended on both**: a job that checks each added API against the catalog. It holds on the provider what the
+- **Recommended on both**: the job above, and a job that checks each added API against the catalog. It holds on the provider what the
   plugin can only check when it sends.
 
 gcp-core's `HOW_TO_INTEGRATE.md` (GitOps auto-merge) gives the provider details.
@@ -417,7 +418,7 @@ person:
 
 The environment check is this plugin's word: gcp-core does not compare it with the files. With or without auto-merge,
 if the file changes between the plugin's reading and the opening, nothing is opened and the user is told to send it
-again (`file-changed`).
+again (`file-changed`). A provider that gives no version of the file is never asked to merge.
 
 The page says before sending whether the change may merge by itself, and afterwards what happened: set to merge,
 already set or already merged by somebody else, not confirmed (check the request), could not be set, not allowed for
@@ -438,8 +439,9 @@ and the project) is applied with it.
 - **A tier lowered between the opening and the merge**: nothing cancels the request. The provider still merges it.
   To stop it, cancel auto-merge or close the request on the provider; a pipeline job that reads the catalog (above)
   stops it by itself.
-- **A change that lands while the request is being written** (after gcp-core read the file, before it committed), or a
-  request on the same file that this plugin did not open: the request can take lines out. The required job stops it.
+- **A change merged while the request is being prepared**: nothing is opened (`file-changed`).
+- **A change merged after the request is opened** (by a request this plugin did not open, say): the provider merges both
+  or reports a conflict, which stops the merge. Two clean changes can still be wrong together: test the merged result.
 - **A request whose record could not be saved** (`not-recorded`) may still merge; the plugin does not know it is open.
 
 ### Try it, and switch it off

@@ -17,14 +17,15 @@ behind the operator's list `gcpCore.gitops.autoMerge.environments`, and answers 
   forge. Any doubt: not asked.
 - What the review announces is computed by the server, by the same checks (`changes/preview`); the plugin asks only
   when the sender says it was told that the change may merge.
-- Every request is written only if the file is still the one that was read.
+- Every request is opened with the version of the file that was read (gcp-core `expectedVersions`,
+  gcp-backstage-plugins/backstage-gcp-core#113): a file that moved opens nothing, and a file without a version is not
+  asked to merge.
 - The answer is kept with the request (`auto_merge`), a missing or unknown one as `not_confirmed`.
 
 ## Consequences
 
 - A change can be applied with nobody reading it; the forge's rules are what holds it (HOW_TO_INTEGRATE.md, Auto-merge).
 - A tier lowered after the opening does not cancel the request.
-- gcp-core writes the whole file from the base it reads: a merge that lands between that read and its commit is not
-  seen (gcp-backstage-plugins/backstage-gcp-core#113). Until a gcp-core with that condition is pinned, the playbook
-  requires a pipeline job that refuses a removal and says not to switch auto-merge on in production.
+- After the opening the forge merges with what was merged since; whether the merged result is tested is its setting.
+  A pipeline job that refuses a removal is a second protection (HOW_TO_INTEGRATE.md, Auto-merge).
 - Alternative rejected: call the GitLab or GitHub API from this plugin (a second write path, outside `shadowWrite()`).
