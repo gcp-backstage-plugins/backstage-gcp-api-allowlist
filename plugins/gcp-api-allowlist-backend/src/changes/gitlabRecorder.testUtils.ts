@@ -31,7 +31,15 @@ export function gitlabRecorder(files: Record<string, string> = {}) {
             content: Buffer.from(content).toString('base64'),
             encoding: 'base64',
             last_commit_id: 'c0ffee',
+            blob_id: 'b10b',
           });
+    }
+    // The head of the target branch, which gcp-core reads the files at.
+    if (
+      init.method === 'GET' &&
+      url.pathname.endsWith('/repository/branches/main')
+    ) {
+      return reply(200, { commit: { id: 'head' } });
     }
     if (
       init.method === 'POST' &&

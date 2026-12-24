@@ -24,13 +24,13 @@ export const MAX_BRANCH_PREFIX_LENGTH = 100;
 /**
  * Merge or pull request description: gcp-core fences the description and keeps at most 8000 characters of the fenced
  * block, cutting the rest with a `(truncated)` marker (gcp-core-node `gitops/real.ts:55`, `describe`, at commit
- * a43f899 pinned here).
+ * 2a22d71 pinned here).
  */
 export const FORGE_DESCRIPTION_MAX_LENGTH = 8000;
 
 /**
  * ITSM summary: gcp-core keeps the first 250 characters of `[<plugin>] <project id>: <summary>` (gcp-core-node
- * `itsm/real.ts`, `title`, at commit a43f899 pinned here). It writes the project id with `writtenValue`
+ * `itsm/real.ts`, `title`, at commit 2a22d71 pinned here). It writes the project id with `writtenValue`
  * (`helpers/trustedFields.ts`): a zero-width space after a sigil before a word character, and before a digit that
  * follows a `gh-`/`gl-` word, a prefix of the operator's `gcpCore.referencePrefixes`, or any `-` when that setting holds
  * `*`. A project id holds no sigil (`[a-z0-9-]`, the route's pattern), and a zero-width space goes at most once before
@@ -49,7 +49,7 @@ export function itsmSummaryMaxLength(projectId: string): number {
 
 /**
  * An upper bound of the length of `text` once gcp-core has made it inert (gcp-core-node `helpers/inertText.ts` at
- * commit a43f899, `inertLine` for titles, `inertBlock` for descriptions). gcp-core first cuts the input to the cap
+ * commit 2a22d71, `inertLine` for titles, `inertBlock` for descriptions). gcp-core first cuts the input to the cap
  * (`head`, before any rule), so the bound is never below the length of the text as given: NFKC can shrink a text
  * (`e` and a combining acute accent become `é`), and a text whose NFKC form fits could still be cut. Then gcp-core
  * brings the text to NFKC, turns CRLF, a lone CR and U+2028/U+2029 into line breaks, and inserts zero-width spaces: at
@@ -75,7 +75,7 @@ export function inertLengthBound(text: string): number {
 
 /**
  * What gcp-core drops from a text before it fences it (gcp-core-node `helpers/inertText.ts`, `stripControls`, at
- * commit a43f899): C0 controls but tab, LF and CR, DEL, C1 controls (NEL included), the bidirectional controls and
+ * commit 2a22d71): C0 controls but tab, LF and CR, DEL, C1 controls (NEL included), the bidirectional controls and
  * U+FEFF. Two backtick runs around such a character become one run.
  */
 /* eslint-disable no-control-regex -- the control characters are the point of this pattern. */
@@ -85,7 +85,7 @@ const DROPPED_BEFORE_FENCE =
 
 /**
  * {@link inertLengthBound} of a description, plus what gcp-core's `inertBlock` adds (gcp-core-node
- * `helpers/inertText.ts:203-211` at commit a43f899): a zero-width space after every 15 backticks followed by another,
+ * `helpers/inertText.ts:203-211` at commit 2a22d71): a zero-width space after every 15 backticks followed by another,
  * in every run (line 206, `/`{15}(?=`)/g`), then on each side a fence of one backtick more than the longest run left,
  * at least three, then `text` and two newlines. Runs are measured as gcp-core sees them, once NFKC is applied and the
  * characters it drops are gone (two runs around a dropped character become one). The zero-width spaces are counted
