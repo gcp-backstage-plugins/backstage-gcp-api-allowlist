@@ -94,6 +94,15 @@ export function sanitizeProviderError(
   return new GcpCoreError(code, 'the GitOps provider failed', { reason });
 }
 
+/** The provider failed and a branch stays behind, maybe with its change request: a person has to look. */
+function branchLeft(error: unknown, branch: string): GcpCoreError {
+  return new GcpCoreError(
+    sanitizeProviderError(error, 'branch-left').code,
+    `the GitOps provider failed and left the branch ${branch}: it, and maybe its change request, needs a look before sending again`,
+    { reason: 'branch-left', branch },
+  );
+}
+
 /** Without a ledger (tests of other modules): the writes run one after the other, with no transaction. */
 export function directLedger(
   changes: Pick<ChangeStore, 'create' | 'update'>,
@@ -249,7 +258,7 @@ export function changeDescription(input: {
 
 /**
  * The ids of gcp-core's built-in ITSM hooks that write the details into a ticket body capped at 8000 characters
- * (gcp-core-node `itsm/real.ts` at commit 2a22d71: Jira `jira-dc` and `jira-cloud`, `gitlab-issue`, `github-issue`).
+ * (gcp-core-node `itsm/real.ts` at commit 7f3f283: Jira `jira-dc` and `jira-cloud`, `gitlab-issue`, `github-issue`).
  */
 export const CAPPED_ITSM_HOOKS: ReadonlySet<string> = new Set([
   'jira-dc',
@@ -260,7 +269,7 @@ export const CAPPED_ITSM_HOOKS: ReadonlySet<string> = new Set([
 
 /**
  * The `details` of the ITSM event. gcp-core writes them after the summary as `Details:` then one `<key>: <JSON>` line
- * per key (gcp-core-node `itsm/real.ts`, `userText`, at commit 2a22d71) and keeps at most
+ * per key (gcp-core-node `itsm/real.ts`, `userText`, at commit 7f3f283) and keeps at most
  * {@link FORGE_DESCRIPTION_MAX_LENGTH} characters of that text once inert (`inertText` / `inertBlock`, which cut the
  * rest with a `(truncated)` marker). The APIs listed are the first ones whose text fits that bound
  * ({@link inertBlockLengthBound}, the larger of the two), then "and n more" as the last entry of the list: the file
@@ -417,13 +426,20 @@ export function createChangeSubmitter(options: {
     input: (attempt: number) => OpenInput,
   ) => {
     for (let i = 0; ; i++) {
+      const request = input(firstAttempt + i);
       try {
-        return await options.gitops.openChangeRequest(input(firstAttempt + i));
+        return await options.gitops.openChangeRequest(request);
       } catch (error) {
+        const details = (
+          error as { details?: { reason?: unknown; branchLeft?: unknown } }
+        )?.details;
+        // gcp-core could not undo what it wrote: never another attempt. Its text is not repeated; the branch is ours.
+        if (details?.branchLeft !== undefined) {
+          throw branchLeft(error, request.branch);
+        }
         // Nothing was written: gcp-core found the file moved since it was read (`file_moved`), or ours, thrown while
         // gcp-core planned the change.
-        const reason = (error as { details?: { reason?: unknown } } | undefined)
-          ?.details?.reason;
+        const reason = details?.reason;
         if (reason === 'file_moved' || reason === FILE_CHANGED) {
           throw fileChanged();
         }

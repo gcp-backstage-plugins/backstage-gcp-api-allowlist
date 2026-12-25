@@ -445,7 +445,10 @@ ${many
     expect(mr.title.startsWith(`API allowlist: ${id}: `)).toBe(true);
     expect(mr.title.length).toBeLessThanOrEqual(FORGE_TITLE_MAX_LENGTH);
     expect(mr.title).toMatch(/ and \d+ more\)$/);
-    expect(gitlab.posted.commit!.commit_message).toBe(mr.title);
+    // The subject; gcp-core adds its own trailer below it.
+    expect(gitlab.posted.commit!.commit_message.split('\n\n')[0]).toBe(
+      mr.title,
+    );
   });
 
   it('fits the title and the ITSM summary by their inert length: digit-heavy names that fit by length are not cut by gcp-core', async () => {
@@ -927,6 +930,46 @@ ${[...on, ...off]
       ).rejects.toMatchObject({ details: { reason: 'open-failed' } });
       expect(tried).toHaveLength(1);
       expect(changes.rows.map(r => r.status)).toEqual(['FAILED']);
+    },
+  );
+
+  it.each([
+    ['a failed write', 'UPSTREAM_UNAVAILABLE', undefined],
+    ['a taken branch', 'CONFLICT', 'branch_exists'],
+    ['a moved file', 'CONFLICT', 'file_moved'],
+  ] as const)(
+    'stops at once and says which branch to look at when gcp-core left one, after %s',
+    async (_name, code, reason) => {
+      const tried: string[] = [];
+      const leaving: GcpGitOpsProvider = {
+        ...createSimulatedGitOpsProvider({
+          files: { [REPO]: { [FILE]: TFVARS } },
+        }),
+        openChangeRequest: async input => {
+          tried.push(input.branch);
+          throw new GcpCoreError(code, 'token=s3cret', {
+            ...(reason ? { reason } : {}),
+            branchLeft: input.branch,
+          });
+        },
+      };
+      const { submitter, changes } = setup({ gitops: leaving });
+
+      const error = await submitter
+        .submit(USER, PROJECT_A, ENABLE_ALLOWED, { mayToggle: true })
+        .catch(e => e);
+
+      expect(tried).toHaveLength(1);
+      expect(error.details).toEqual({
+        reason: 'branch-left',
+        branch: tried[0],
+      });
+      expect(error.message).toContain(tried[0]);
+      expect(error.message).toContain('maybe its change request');
+      expect(error.message).not.toContain('s3cret');
+      expect(changes.rows.map(r => [r.status, r.branch])).toEqual([
+        ['FAILED', tried[0]],
+      ]);
     },
   );
 

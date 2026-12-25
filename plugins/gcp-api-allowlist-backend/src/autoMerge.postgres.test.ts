@@ -142,6 +142,8 @@ async function start(
   };
   let provider: GcpGitOpsProvider = {
     id: 'stand-in',
+    // As a provider of the adopter must, for gcp-core to ask it for auto-merge.
+    honoursExpectedVersions: true,
     readFile: async () => forge.contentAtOpen ?? forge.content,
     readFileVersion: async () => ({
       content: forge.content,
@@ -545,6 +547,17 @@ describeWithPostgres('auto-merge of allowed-tier change requests (#34)', () => {
     expect(a.forge.opened[0].expectedVersions).toBeUndefined();
   });
 
+  it('opens nothing when the file of a provider without versions moved since it was read', async () => {
+    const a = await started();
+    a.forge.noVersion = true;
+    a.forge.contentAtOpen =
+      'activate_apis = [\n  "compute.googleapis.com",\n  "zulu.googleapis.com",\n]\n';
+    const res = await a.send(['alpha']);
+    expect(res.status).toBe(409);
+    expect(res.body.error.details).toMatchObject({ reason: 'file-changed' });
+    expect(a.forge.opened).toEqual([]);
+  });
+
   it('keeps another conflict of the provider a matter of branch names', async () => {
     const a = await started();
     a.forge.refuseOpen = new GcpCoreError('CONFLICT', 'exists', {
@@ -612,23 +625,49 @@ describeWithPostgres('auto-merge of allowed-tier change requests (#34)', () => {
   );
 
   it.each([
-    // The id is somewhere in the path, but no element of the template stands for the project.
+    ['a template without the placeholder', `${ID_A}/{environment}.tfvars`],
+    // Project `b-c` of environment `a` and project `c` of environment `a-b` would share `a-b-c`.
     [
-      'the id in the fixed text of a shared file',
-      `${ID_A}/{environment}.tfvars`,
+      'a name that joins the environment to the project',
+      '{environment}-{projectId}.tfvars',
     ],
-    ['the id as a part of a file name', 'environments/{projectId}.tfvars'],
-    ['the id as a part of a folder name', 'x-{projectId}/apis.tfvars'],
+    [
+      'a name that joins the project to the environment',
+      'x/{projectId}.{environment}.tfvars',
+    ],
+    [
+      'a template that walks back out of the folder of the project',
+      '{projectId}/../apis.tfvars',
+    ],
   ])(
-    'does not take %s for the file of the project',
+    'does not take a path from %s for the file of the project',
     async (_name, template) => {
       const a = await started({ filePathTemplate: template });
       expect((await a.preview(['alpha'])).body.autoMerge).toEqual({
         mayMerge: false,
       });
-      await notAsked(a, await a.send(['alpha']), 'shared-file');
+      expect((await a.apis()).body.autoMerge).toEqual({ possible: false });
     },
   );
+
+  it.each([
+    ['a file named after the project', 'tfvars/{projectId}.tfvars'],
+    [
+      'a folder with fixed text around the project',
+      'x-{projectId}/apis.tfvars',
+    ],
+    [
+      'the environment in another folder',
+      '{environment}/app-{projectId}.tfvars',
+    ],
+  ])('takes %s for the file of the project', async (_name, template) => {
+    const a = await started({ filePathTemplate: template });
+    expect((await a.preview(['alpha'])).body.autoMerge).toEqual({
+      mayMerge: true,
+    });
+    await a.send(['alpha']);
+    expect(a.forge.opened[0].autoMerge).toBe(true);
+  });
 
   it('takes an entry of projectFiles for the own file of its project, whatever its name', async () => {
     const a = await started({

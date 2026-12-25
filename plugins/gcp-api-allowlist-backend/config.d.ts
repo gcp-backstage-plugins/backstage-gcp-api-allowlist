@@ -93,7 +93,8 @@ export interface Config {
        * Ask the Git provider to merge a request that only adds `allowed` APIs, once the provider's own checks pass,
        * possibly without any review (HOW_TO_INTEGRATE.md, Auto-merge). Also needs the project's environment in
        * `gcpCore.gitops.autoMerge.environments`, a built-in patcher and a file of the project's own (a `projectFiles`
-       * entry, or `{projectId}` as a whole element of `filePathTemplate`).
+       * entry, or an element of `filePathTemplate` with `{projectId}` and no
+       * `{environment}`).
        * @default false
        */
       autoMergeAllowedTier?: boolean;

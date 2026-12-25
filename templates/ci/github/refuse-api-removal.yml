@@ -1,8 +1,8 @@
-# Refuses a pull request of the GCP API allowlist plugin that removes a line, in YOUR IaC repository. A second
-# protection with auto-merge on; when it is required: HOW_TO_INTEGRATE.md, Auto-merge. Copy
-# templates/ci/refuse-api-removal.sh to ci/ there and this file to .github/workflows/, then make the check
-# "refuse-api-removal" required in the target branch's ruleset. Set the branch prefix below to `gitops.branchPrefix`
-# if you changed it.
+# Refuses a pull request of the GCP API allowlist plugin that does more than add list items (a removed line, say), in
+# YOUR IaC repository. Recommended in every case with auto-merge on; it does not replace testing the merged result
+# (HOW_TO_INTEGRATE.md, Auto-merge). Copy templates/ci/refuse-api-removal.sh to ci/ there and this file to
+# .github/workflows/, then make the check "refuse-api-removal" required in the target branch's ruleset. Set the branch
+# prefix below to `gitops.branchPrefix` if you changed it.
 name: Refuse API removal
 
 on:

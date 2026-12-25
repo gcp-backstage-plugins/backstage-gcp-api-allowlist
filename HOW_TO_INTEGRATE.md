@@ -337,17 +337,19 @@ provider's own rules are met: **it may then be merged and applied without anybod
 
 The request is opened on the file the plugin read and decided on: gcp-core is given its version, and writes nothing if
 the file moved since (the user sends again). A GitOps provider of your own must give that `version` and honour
-`expectedVersions`, and answer a branch that already exists with `CONFLICT` and `details.reason: 'branch_exists'` (the
-only answer on which the plugin tries another branch name); a file without a version is never merged by itself. Once
-the request is open, the Git provider merges it with what was merged since: see gcp-core's `HOW_TO_INTEGRATE.md` (What
-a later merge does) for what each provider then tests.
+`expectedVersions` and declare it (`honoursExpectedVersions: true`, else gcp-core never asks it to merge, which the
+review cannot know and may still announce), and answer a branch that already exists with `CONFLICT` and
+`details.reason: 'branch_exists'` (the only answer on which the plugin tries another branch name); a file without a
+version is never merged by itself. Once the request is open, the Git provider merges it with what was merged since:
+see gcp-core's `HOW_TO_INTEGRATE.md` (What a later merge does) for what each provider then tests.
 
 ### Second protection: a job that refuses a removal
 
-Recommended. **Required** when several requests can be merged close together and the provider does not test the merged
-result (GitLab merged results pipelines or merge trains; GitHub **Require branches to be up to date before merging**).
-The job compares each request with where it branched off; it does not test the merged result. Stop and ask the owner of
-the IaC repository to add it, and check that it fails on a request that removes an API.
+Recommended in every case. The job compares one request with where it branched off. It does not replace testing the
+merged result: when requests can be merged close together, use merged results pipelines or merge trains (GitLab), or
+up-to-date branches (GitHub).
+
+Stop and ask the owner of the IaC repository to add it, and check that it fails on a request that removes an API.
 
 1. Copy [`templates/ci/refuse-api-removal.sh`](templates/ci/refuse-api-removal.sh) to `ci/` of the IaC repository.
 2. **GitLab**: include
@@ -356,12 +358,21 @@ the IaC repository to add it, and check that it fails on a request that removes 
    [`templates/ci/github/refuse-api-removal.yml`](templates/ci/github/refuse-api-removal.yml) to
    `.github/workflows/` and make the check `refuse-api-removal` required in the target branch's ruleset.
 3. If `gitops.branchPrefix` is not `backstage/api-allowlist`, change it in the job.
+4. **GitLab, not verified on a real instance**: the job runs in a merge request pipeline. It must be the same pipeline
+   as the one that runs your plan: with a plan that runs in branch pipelines only, GitLab may wait for that one and not
+   for this job. On a test request, check that both jobs are listed in one pipeline, and that a failing
+   `refuse-api-removal` blocks the merge, also once auto-merge is set.
 
-The job fails when a request of the plugin takes any line out of a file it changes, where the request branched off; the
-comma added to the former last item of a list is not a change. It also stops the requests that disable an API, and
-those that rewrite a line (a list written on one line, an empty list): a person reads such a request, adds the label
-`api-removal-approved` and runs the pipeline again (GitLab: a new pipeline, a retried job keeps the old labels). The
-identity of gcp-core's GitOps provider must not add that label.
+The job fails when a file of a request of the plugin loses, changes or reorders a line it had where the request
+branched off, or gains a line that is not a list item (one quoted service name; `- name` in a `.yaml` or `.yml` file).
+The comma added to the former last item of a list is not a change. So it also stops the requests that disable an API,
+and those that rewrite a line (a list written on one line, an empty list): a person reads such a request, adds the
+label `api-removal-approved` and runs the pipeline again (GitLab: a new pipeline, a retried job keeps the old labels).
+
+**Who may set that label passes the job**, and so does whoever can push a change of the script or of the job to the
+request. Check on your provider who that is, and keep it to the people who review the IaC repository; the identity of
+gcp-core's GitOps provider must not be one that sets it. The job does not check which APIs are added, and does not run
+on other branches.
 
 ### Switch it on
 
@@ -408,8 +419,9 @@ person:
 - the project has an environment, listed in `gcpCore.gitops.autoMerge.environments`; the environment sent is the one
   gcp-core knows for the project;
 - the patcher is a built-in one, and the file is the project's own: the project has its own `projectFiles` entry, or
-  `{projectId}` is a whole element of `filePathTemplate` (`projects/{projectId}/apis.tfvars`, not
-  `projects/{projectId}.tfvars`, nor an id that only shows in the fixed text of a path);
+  an element of `filePathTemplate` holds `{projectId}` and no `{environment}` (`projects/{projectId}/apis.tfvars` or
+  `tfvars/{projectId}.tfvars`, not `tfvars/{environment}-{projectId}.tfvars`, which two projects can share), with no
+  `.` or `..` element;
 - the file change is one new line per API and nothing else. A list on one line, an unsorted list, an empty list or a
   variable that is not there yet is rewritten by the patcher: such a request waits for a review;
 - no other change request of this project is open on the provider;
@@ -443,6 +455,8 @@ and the project) is applied with it.
 - **A change merged while the request is being prepared**: nothing is opened (`file-changed`).
 - **A change merged after the request is opened** (by a request this plugin did not open, say): the provider merges both
   or reports a conflict, which stops the merge. Two clean changes can still be wrong together: test the merged result.
+- **The Git provider fails and leaves a branch** (`branch-left`): nothing is tried again. The message names the
+  branch: look at it, and at its change request if there is one (the plugin keeps no link to it), before sending again.
 - **A request whose record could not be saved** (`not-recorded`) may still merge; the plugin does not know it is open.
 
 ### Try it, and switch it off

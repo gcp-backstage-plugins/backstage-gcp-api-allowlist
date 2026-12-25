@@ -166,6 +166,104 @@ class Job(unittest.TestCase):
         results = self.run_jobs(*self.request('a = [\n  "x.googleapis.com",\n]\nb = [\n]\n'))
         self.assert_refused(results, "x.googleapis.com")
 
+    def change(self, before, after, name=FILE):
+        """A request that turns `before`, on the target branch, into `after`."""
+        self.write(name, before)
+        if self.git("status", "--porcelain"):
+            self.commit("target")
+        return self.run_jobs(*self.request(after, name))
+
+    def assert_line_refused(self, results):
+        for forge, (code, output) in results.items():
+            self.assertEqual(code, 1, f"{forge}: {output}")
+
+    def test_refuses_an_api_hidden_by_a_block_comment(self):
+        results = self.change(BASE, BASE.replace('  "logging.googleapis.com"\n', '  /*\n  "logging.googleapis.com"\n  */\n'))
+        self.assert_refused(results, "/*")
+
+    def test_refuses_an_api_moved_into_a_heredoc(self):
+        after = 'activate_apis = [\n  "compute.googleapis.com",\n]\nnote = <<EOT\n  "logging.googleapis.com"\nEOT\n'
+        self.assert_line_refused(self.change(BASE, after))
+
+    def test_refuses_an_api_moved_to_another_list(self):
+        before = 'a = [\n  "x.googleapis.com",\n  "y.googleapis.com",\n]\nb = [\n]\n'
+        after = 'a = [\n  "x.googleapis.com",\n]\nb = [\n  "y.googleapis.com",\n]\n'
+        # The line itself keeps its place in the order: the lines around it are what no longer fit.
+        self.assert_refused(self.change(before, after), "b = [")
+
+    def test_refuses_a_key_inserted_above_an_api(self):
+        before = "apis:\n  - a.googleapis.com\n  - b.googleapis.com\n"
+        after = "apis:\n  - a.googleapis.com\nold:\n  - b.googleapis.com\n"
+        self.assert_refused(self.change(before, after, "apis.yaml"), "old:")
+
+    def test_refuses_an_added_line_that_is_not_a_list_item(self):
+        for added in ('  "a.googleapis.com", /*', "  */", "disabled = true", "  x.googleapis.com", '  "not a service"'):
+            with self.subTest(added=added):
+                self.setUp()
+                self.assert_line_refused(self.run_jobs(*self.request(BASE.replace("[\n", f"[\n{added}\n"))))
+
+    def test_refuses_a_yaml_item_that_swallows_the_next_one(self):
+        # A less indented item turns the deeper one after it into the rest of its own text.
+        before = "apis:\n  - a.googleapis.com\n"
+        self.assert_line_refused(self.change(before, "apis:\n- z.googleapis.com\n  - a.googleapis.com\n", "apis.yaml"))
+
+    def test_refuses_a_yaml_item_that_swallows_itself_into_the_one_before(self):
+        before = "apis:\n  - a.googleapis.com\nother: 1\n"
+        after = "apis:\n  - a.googleapis.com\n    - z.googleapis.com\nother: 1\n"
+        self.assert_line_refused(self.change(before, after, "apis.yaml"))
+
+    def test_refuses_a_comma_added_to_a_yaml_item_that_changes_its_name(self):
+        before = "apis:\n  - a.googleapis.com\n"
+        self.assert_line_refused(self.change(before, "apis:\n  - a.googleapis.com,\n", "apis.yaml"))
+
+    def test_reads_file_names_with_a_quote_a_tab_or_a_newline(self):
+        for name in ('a"b.tfvars', "a\tb.tfvars", "a\nb.tfvars", "a b\\c.tfvars", "-n.tfvars"):
+            with self.subTest(name=name):
+                self.setUp()
+                self.assert_refused(
+                    self.change(BASE, 'activate_apis = [\n  "compute.googleapis.com",\n]\n', name),
+                    "logging.googleapis.com",
+                )
+
+    def test_refuses_a_file_turned_into_a_link_or_a_submodule(self):
+        base = self.git("rev-parse", "main")
+        self.git("checkout", "-q", "-b", f"{PREFIX}/demo/0123456789ab", "main")
+        self.git("rm", "-q", "--cached", FILE)
+        self.git("update-index", "--add", "--cacheinfo", f"160000,{base},{FILE}")
+        self.git("commit", "-q", "-m", "submodule")
+        self.assert_line_refused(self.run_jobs(base, self.git("rev-parse", "HEAD")))
+
+    def test_refuses_what_is_added_after_the_last_line(self):
+        self.assert_refused(self.run_jobs(*self.request(BASE + "activate_apis_override = []\n")), "override")
+
+    def test_refuses_a_file_that_is_not_text(self):
+        results = self.run_jobs(*self.request(BASE.replace("[\n", '[\n  "a.googleapis.com",\n\0\n', 1)))
+        self.assert_refused(results, "not a text file")
+
+    def submodule(self, path, ignored=False):
+        """A request that adds a submodule, or turns the file at `path` into one."""
+        if ignored:
+            # A repository setting that hides submodule changes from `git diff`.
+            self.write(".gitmodules", f'[submodule "m"]\n\tpath = {path}\n\turl = ./m\n\tignore = all\n')
+            self.commit("ignored submodule")
+        base = self.git("rev-parse", "main")
+        self.git("checkout", "-q", "-b", f"{PREFIX}/demo/0123456789ab", "main")
+        self.git("update-index", "--add", "--cacheinfo", f"160000,{base},{path}")
+        self.git("commit", "-q", "-m", "submodule")
+        return self.run_jobs(base, self.git("rev-parse", "HEAD"))
+
+    def test_refuses_a_submodule_added_where_there_was_nothing(self):
+        self.assert_refused(self.submodule("modules/m"), "not a plain file")
+
+    def test_refuses_a_submodule_that_the_repository_asks_git_to_ignore(self):
+        self.assert_refused(self.submodule("modules/m", ignored=True), "not a plain file")
+
+    def test_accepts_items_added_at_both_ends_of_a_list(self):
+        after = BASE.replace("[\n", '[\n  "bigquery.googleapis.com",\n').replace(
+            '"logging.googleapis.com"\n', '"logging.googleapis.com",\n  "storage.googleapis.com"\n'
+        )
+        self.assert_accepted(self.run_jobs(*self.request(after)))
+
     def test_refuses_a_deleted_file(self):
         self.assert_refused(self.run_jobs(*self.request(None)), "compute.googleapis.com")
 

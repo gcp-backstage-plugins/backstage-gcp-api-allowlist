@@ -112,16 +112,23 @@ export function resolveProjectFile(options: {
 
 /**
  * Whether the file of a project is its own, as the operator's configuration says: the project has its own
- * `projectFiles` entry, or `{projectId}` is a whole element of the path template. An id that only shows somewhere in a
- * path proves nothing. A file several projects may share is never merged without a review (#34).
+ * `projectFiles` entry, or an element of the path template holds `{projectId}` and no `{environment}`. Filled in, such
+ * an element differs for two different projects: its fixed text is the same, and no value holds a `/`
+ * (`fillPathTemplate`). Next to the environment it would not: `{environment}-{projectId}` gives `a-b-c` both to the
+ * project `b-c` of `a` and to `c` of `a-b`. A `.` or `..` element could drop that element from the path. A file several
+ * projects may share is never merged without a review (#34).
  */
 export function hasOwnFile(
   projectFiles: ReadonlyMap<string, string>,
   filePathTemplate: string,
   projectId: string,
 ): boolean {
+  const elements = filePathTemplate.split('/');
   return (
     projectFiles.has(projectId) ||
-    filePathTemplate.split('/').includes('{projectId}')
+    (!elements.some(e => e === '.' || e === '..') &&
+      elements.some(
+        e => e.includes('{projectId}') && !e.includes('{environment}'),
+      ))
   );
 }
