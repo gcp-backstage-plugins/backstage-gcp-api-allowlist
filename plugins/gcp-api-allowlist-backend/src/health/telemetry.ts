@@ -44,6 +44,10 @@ export function trackGitOps(
     recorder.track({ target: 'gitops', operation, origin }, fn);
   return {
     id: provider.id,
+    // Read at each access, as gcp-core gives it (a getter that a spread would not copy).
+    get honoursExpectedVersions() {
+      return provider.honoursExpectedVersions;
+    },
     readFile: (repository, path, ref) =>
       call('readFile', () => provider.readFile(repository, path, ref)),
     readFileVersion: (repository, path, ref) =>

@@ -50,6 +50,20 @@ describe('Switchboard', () => {
     }
   });
 
+  // Their columns are narrow: the kit breaks only a long label unless asked to.
+  it('lets every status chip wrap, with no style sheet of its own', () => {
+    renderBoard();
+    const chips = [...document.querySelectorAll('[data-status]')];
+    expect(chips.length).toBeGreaterThan(0);
+    for (const chip of chips) {
+      expect(chip).toHaveStyle({ whiteSpace: 'normal', height: 'auto' });
+    }
+    // react-aria adds style elements of its own; none of them may be about the chips.
+    for (const sheet of document.querySelectorAll('style')) {
+      expect(sheet.textContent).not.toContain("[role='status']");
+    }
+  });
+
   it('groups the APIs by category, uncataloged APIs last', () => {
     renderBoard();
     expect(

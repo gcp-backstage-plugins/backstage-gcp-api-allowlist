@@ -44,6 +44,7 @@ import {
   itsmSummaryMaxLength,
 } from './forgeText';
 import { resolveProjectFile, SharedProjectFileError } from './projectFiles';
+import { explainProviderError } from './providerErrors';
 import type { ChangeLedger } from './ledger';
 import type { ProjectApiReader, UserScope } from '../projects/projectApis';
 
@@ -82,11 +83,16 @@ const noLock: ChangeLock = async (_projectId, fn) => ({
   result: await fn(),
 });
 
-/** A provider error as a suite error without its text, which may quote a credentialed URL or a token. */
+/**
+ * A provider error as a suite error without its text, which may quote a credentialed URL or a token: a known refusal
+ * in its own words ({@link explainProviderError}), else only that the provider failed.
+ */
 export function sanitizeProviderError(
   error: unknown,
   reason: string,
 ): GcpCoreError {
+  const told = explainProviderError(error);
+  if (told) return told;
   // gcp-core's safeErrorSummary reads the suite code across package copies; its redacted text is not kept either.
   const code =
     safeErrorSummary(error).code === 'UPSTREAM_UNAVAILABLE'
@@ -111,7 +117,9 @@ function branchLeft(
       ? branchPrefix
       : branchPrefix.split('/').join(' / ');
   return new GcpCoreError(
-    sanitizeProviderError(error, 'branch-left').code,
+    safeErrorSummary(error).code === 'UPSTREAM_UNAVAILABLE'
+      ? 'UPSTREAM_UNAVAILABLE'
+      : 'UPSTREAM_ERROR',
     `the GitOps provider failed and left a branch: look for it, and maybe its change request, under the prefix ${prefix} (gitops.branchPrefix) for project ${projectId} before sending again`,
     { reason: 'branch-left', branchPrefix: prefix, projectId },
   );
@@ -140,11 +148,16 @@ function holdAudit() {
   return {
     ...(audit as unknown as AuditLog),
     append: audit.append,
-    async flush(target: Pick<AuditLog, 'append'>, branch: string) {
+    /** `why`: added to the entries of a write that failed, whose own `error` is a code only. */
+    async flush(
+      target: Pick<AuditLog, 'append'>,
+      branch: string,
+      why?: { reason: unknown; message: string },
+    ) {
       for (const entry of entries.splice(0)) {
         await target.append(
           entry.details && 'branch' in entry.details
-            ? { ...entry, details: { ...entry.details, branch } }
+            ? { ...entry, details: { ...entry.details, branch, ...why } }
             : entry,
         );
       }
@@ -175,6 +188,7 @@ export interface ChangeSubmitterSettings {
 /** Why a change is not asked to merge by itself, as the audit log keeps it. */
 export type AutoMergeRefusal =
   | 'custom-patcher'
+  | 'provider-unchecked'
   | 'environment-unknown'
   | 'environment-not-allowed'
   | 'shared-file'
@@ -183,6 +197,7 @@ export type AutoMergeRefusal =
   | 'catalog-unconfirmed'
   | 'file-change'
   | 'file-unversioned'
+  | 'file-unwritable'
   | 'not-announced';
 
 const FILE_CHANGED = 'file-changed';
@@ -272,7 +287,7 @@ export function changeDescription(input: {
 
 /**
  * The ids of gcp-core's built-in ITSM hooks that write the details into a ticket body capped at 8000 characters
- * (gcp-core-node `itsm/real.ts` at commit 7f3f283: Jira `jira-dc` and `jira-cloud`, `gitlab-issue`, `github-issue`).
+ * (gcp-core-node `itsm/real.ts` at commit dd90eec: Jira `jira-dc` and `jira-cloud`, `gitlab-issue`, `github-issue`).
  */
 export const CAPPED_ITSM_HOOKS: ReadonlySet<string> = new Set([
   'jira-dc',
@@ -283,7 +298,7 @@ export const CAPPED_ITSM_HOOKS: ReadonlySet<string> = new Set([
 
 /**
  * The `details` of the ITSM event. gcp-core writes them after the summary as `Details:` then one `<key>: <JSON>` line
- * per key (gcp-core-node `itsm/real.ts`, `userText`, at commit 7f3f283) and keeps at most
+ * per key (gcp-core-node `itsm/real.ts`, `userText`, at commit dd90eec) and keeps at most
  * {@link FORGE_DESCRIPTION_MAX_LENGTH} characters of that text once inert (`inertText` / `inertBlock`, which cut the
  * rest with a `(truncated)` marker). The APIs listed are the first ones whose text fits that bound
  * ({@link inertBlockLengthBound}, the larger of the two), then "and n more" as the last entry of the list: the file
@@ -430,6 +445,15 @@ export function createChangeSubmitter(options: {
   const lock = options.lock ?? noLock;
   const ledger = options.ledger ?? directLedger(options.changes, options.audit);
   const { settings } = options;
+  /**
+   * Files the provider refused to write as they are (a link, say), by path, with the version then read. Nothing tells
+   * it before the request is opened, so it is kept here (this process only) to announce no merge for them again.
+   */
+  const unwritable = new Map<string, string | undefined>();
+  const UNWRITABLE: ReadonlySet<unknown> = new Set([
+    'iac-file-link',
+    'iac-directory-too-large',
+  ]);
   type OpenInput = Parameters<GcpGitOpsProvider['openChangeRequest']>[0];
   /**
    * Opens the request on the first free branch from `firstAttempt`, at most {@link MAX_BRANCH_ATTEMPTS} names. Any
@@ -545,8 +569,10 @@ export function createChangeSubmitter(options: {
     after: string;
     apisToEnable: readonly string[];
     noneOpen: boolean;
+    path: string;
     /** The provider gave a version of the file read, so gcp-core can refuse to write over another one. */
     versioned: boolean;
+    fileVersion: string | undefined;
   }): Promise<AutoMergeRefusal | undefined> {
     const scope = scopeRefusal(
       settings.autoMerge!,
@@ -555,6 +581,11 @@ export function createChangeSubmitter(options: {
     );
     // An environment gcp-core does not list is told last: the outcome `not_allowed` means nothing else was wrong.
     if (scope && scope !== 'environment-not-allowed') return scope;
+    if (
+      unwritable.has(input.path) &&
+      unwritable.get(input.path) === input.fileVersion
+    )
+      return 'file-unwritable';
     if (!input.noneOpen) return 'open-change';
     if (!input.versioned) return 'file-unversioned';
     if (!addsOnly(input.before, input.after, input.apisToEnable)) {
@@ -644,6 +675,8 @@ export function createChangeSubmitter(options: {
         apisToEnable: diff.apisToEnable,
         noneOpen,
         versioned: Boolean(read?.version),
+        path,
+        fileVersion: read?.version,
       });
       return { autoMerge: { mayMerge: !refusal } };
     } catch {
@@ -791,9 +824,11 @@ export function createChangeSubmitter(options: {
       before = version?.content ?? '';
       baseCommitSha = version?.commitSha;
     } catch (error) {
-      return fail(sanitizeProviderError(error, 'read-failed'), 'read-failed', {
-        file: path,
-      });
+      const told = sanitizeProviderError(error, 'read-failed');
+      options.logger.warn(
+        `${GCP_API_ALLOWLIST_PLUGIN_ID}: the IaC file of project ${projectId} was not read: ${told.message}`,
+      );
+      return fail(told, String(told.details?.reason), { file: path });
     }
     // Never plan a patch from an empty base: a missing file, or an empty answer (a provider that could not return
     // the content), would write a list holding only this batch and drop every API the file enables today.
@@ -891,6 +926,8 @@ export function createChangeSubmitter(options: {
           apisToEnable: diff.apisToEnable,
           noneOpen,
           versioned: Boolean(version?.version),
+          path,
+          fileVersion: version?.version,
         })) ?? (batch.autoMerge === true ? undefined : 'not-announced');
     }
     const askAutoMerge = Boolean(autoMergeOn && !refusal);
@@ -963,6 +1000,16 @@ export function createChangeSubmitter(options: {
           }),
       });
     } catch (error) {
+      const why = {
+        reason: (error as { details?: { reason?: unknown } })?.details?.reason,
+        message: safeErrorSummary(error).message,
+      };
+      if (UNWRITABLE.has(why.reason)) unwritable.set(path, version?.version);
+      else unwritable.delete(path);
+      // Our own sentences and reason codes only: no text of the provider reaches the log.
+      options.logger.warn(
+        `${GCP_API_ALLOWLIST_PLUGIN_ID}: the change of project ${projectId} was not opened: ${why.message}`,
+      );
       await ledger.transaction(async tx => {
         const failed = await tx.changes.create({
           ...base,
@@ -970,7 +1017,7 @@ export function createChangeSubmitter(options: {
           now: now(),
         });
         await tx.changes.update(failed.id, { branch, now: now() });
-        await held.flush(tx.audit, branch);
+        await held.flush(tx.audit, branch, why);
       });
       throw error;
     }

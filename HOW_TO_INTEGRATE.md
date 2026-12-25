@@ -55,6 +55,12 @@ service account, a permission, a repository or a ticket project. Never write a c
    - a change to a project whose file is mapped to another project is refused (`iac-file-shared`), nothing is written,
      and the backend log names both projects. The `{environment}` of another project's entry counts as any environment;
    - a mapped file that is missing or empty fails the change (`iac-file-missing`, `iac-file-empty`);
+   - **name the file itself, never a symbolic link to it**, here or through `filePathTemplate`: the built-in providers
+     of gcp-core change neither a link nor a file under a linked directory, and the change fails (`iac-file-link`).
+     Name the file it points to **only if no other project uses that file**: an entry makes the file the project's own,
+     which auto-merge trusts.
+     Nothing tells it before the request is sent for real (the announcement may still say "may merge" the first time;
+     on GitLab a link may read as a file that cannot be patched);
    - an entry whose project id matches no project has no effect: check the spelling of each id. The backend warns at
      start about a key that no project id can be, but cannot tell that a well-formed id matches no project.
 5. **Git and pipeline**: which branch receives requests, whether the pipeline applies on merge, whether a change that
@@ -137,6 +143,24 @@ Apply `templates/terraform/main.tf` (or the equivalent in the organisation's IaC
 folder or projects of Phase 1. The only Google permission is `serviceusage.services.list`
 ([docs/iam-permissions.md](docs/iam-permissions.md)). Stop and ask who applies it; never grant it yourself with a
 personal account.
+
+### Token rights of the Git provider
+
+The token of gcp-core's GitOps provider (`gcpCore.gitops`) needs more than reading files: planning a change reads the
+head of the target branch, the files and the listing of their directories.
+
+- **GitLab**: the scope `read_api`; `read_repository` is not enough
+  ([access token scopes](https://docs.gitlab.com/security/tokens/access_token_scopes/)).
+- **GitHub**: the repository permissions **Contents: read** and **Metadata: read**
+  ([fine-grained tokens](https://docs.github.com/en/rest/authentication/permissions-required-for-fine-grained-personal-access-tokens)).
+
+To open change requests: GitLab `api`; GitHub **Contents** and **Pull requests**: write. Same list in gcp-core's
+`HOW_TO_INTEGRATE.md`.
+
+**Shadow mode does not test these rights.** A dry run reads the file and stops before gcp-core plans or writes anything,
+so a token that lacks one of them passes in shadow mode and fails at the first real send (`token-refused`,
+`repository-not-found`). The same holds for a linked file and for a repository rule on commit messages. Check the
+rights before switching shadow mode off.
 
 ## Phase 5. Wire
 
@@ -224,10 +248,10 @@ install: the one of [README › Install](README.md#install), or the one of the p
 
 ```json
   "resolutions": {
-    "@gcp-backstage/backstage-plugin-gcp-core-common": "git+https://github.com/gcp-backstage-plugins/backstage-gcp-core.git#workspace=@gcp-backstage/backstage-plugin-gcp-core-common&commit=7f3f283e21e5932024d295ccae680f09b0152825",
-    "@gcp-backstage/backstage-plugin-gcp-core-node": "git+https://github.com/gcp-backstage-plugins/backstage-gcp-core.git#workspace=@gcp-backstage/backstage-plugin-gcp-core-node&commit=7f3f283e21e5932024d295ccae680f09b0152825",
-    "@gcp-backstage/backstage-plugin-gcp-core-react": "git+https://github.com/gcp-backstage-plugins/backstage-gcp-core.git#workspace=@gcp-backstage/backstage-plugin-gcp-core-react&commit=7f3f283e21e5932024d295ccae680f09b0152825",
-    "@gcp-backstage/backstage-plugin-gcp-core-backend": "git+https://github.com/gcp-backstage-plugins/backstage-gcp-core.git#workspace=@gcp-backstage/backstage-plugin-gcp-core-backend&commit=7f3f283e21e5932024d295ccae680f09b0152825",
+    "@gcp-backstage/backstage-plugin-gcp-core-common": "git+https://github.com/gcp-backstage-plugins/backstage-gcp-core.git#workspace=@gcp-backstage/backstage-plugin-gcp-core-common&commit=dd90eec3991badb85523fe5c75ecb231d6316e5f",
+    "@gcp-backstage/backstage-plugin-gcp-core-node": "git+https://github.com/gcp-backstage-plugins/backstage-gcp-core.git#workspace=@gcp-backstage/backstage-plugin-gcp-core-node&commit=dd90eec3991badb85523fe5c75ecb231d6316e5f",
+    "@gcp-backstage/backstage-plugin-gcp-core-react": "git+https://github.com/gcp-backstage-plugins/backstage-gcp-core.git#workspace=@gcp-backstage/backstage-plugin-gcp-core-react&commit=dd90eec3991badb85523fe5c75ecb231d6316e5f",
+    "@gcp-backstage/backstage-plugin-gcp-core-backend": "git+https://github.com/gcp-backstage-plugins/backstage-gcp-core.git#workspace=@gcp-backstage/backstage-plugin-gcp-core-backend&commit=dd90eec3991badb85523fe5c75ecb231d6316e5f",
     "@gcp-backstage/backstage-plugin-gcp-api-allowlist": "git+https://github.com/gcp-backstage-plugins/backstage-gcp-api-allowlist.git#workspace=@gcp-backstage/backstage-plugin-gcp-api-allowlist&commit=<sha>",
     "@gcp-backstage/backstage-plugin-gcp-api-allowlist-backend": "git+https://github.com/gcp-backstage-plugins/backstage-gcp-api-allowlist.git#workspace=@gcp-backstage/backstage-plugin-gcp-api-allowlist-backend&commit=<sha>",
     "@gcp-backstage/backstage-plugin-gcp-api-allowlist-common": "git+https://github.com/gcp-backstage-plugins/backstage-gcp-api-allowlist.git#workspace=@gcp-backstage/backstage-plugin-gcp-api-allowlist-common&commit=<sha>",
@@ -238,7 +262,7 @@ install: the one of [README › Install](README.md#install), or the one of the p
 2. In `packages/backend/package.json`, add to `dependencies`:
 
 ```json
-    "@gcp-backstage/backstage-plugin-gcp-core-backend": "git+https://github.com/gcp-backstage-plugins/backstage-gcp-core.git#workspace=@gcp-backstage/backstage-plugin-gcp-core-backend&commit=7f3f283e21e5932024d295ccae680f09b0152825",
+    "@gcp-backstage/backstage-plugin-gcp-core-backend": "git+https://github.com/gcp-backstage-plugins/backstage-gcp-core.git#workspace=@gcp-backstage/backstage-plugin-gcp-core-backend&commit=dd90eec3991badb85523fe5c75ecb231d6316e5f",
     "@gcp-backstage/backstage-plugin-gcp-api-allowlist-backend": "git+https://github.com/gcp-backstage-plugins/backstage-gcp-api-allowlist.git#workspace=@gcp-backstage/backstage-plugin-gcp-api-allowlist-backend&commit=<sha>"
 ```
 
@@ -344,8 +368,8 @@ provider's own rules are met: **it may then be merged and applied without anybod
 
 The request is opened on the file the plugin read and decided on: gcp-core is given its version, and writes nothing if
 the file moved since (the user sends again). A GitOps provider of your own must give that `version` and honour
-`expectedVersions` and declare it (`honoursExpectedVersions: true`, else gcp-core never asks it to merge, which the
-review cannot know and may still announce), and answer a branch that already exists with `CONFLICT` and
+`expectedVersions` and declare it (`honoursExpectedVersions: true`; else gcp-core never asks it to merge, so nothing
+is announced, the description of the request says nothing of it and the backend warns at start), and answer a branch that already exists with `CONFLICT` and
 `details.reason: 'branch_exists'` (the only answer on which the plugin tries another branch name); a file without a
 version is never merged by itself. Once the request is open, the Git provider merges it with what was merged since:
 see gcp-core's `HOW_TO_INTEGRATE.md` (What a later merge does) for what each provider then tests.
@@ -434,6 +458,7 @@ person:
 - no other change request of this project is open on the provider;
 - the patcher accepts the file: what it refuses (a service listed twice with a comment on both lines, for instance)
   stays refused, and nothing is sent;
+- the GitOps provider says it honours `expectedVersions` (the built-in ones do);
 - shadow mode is off (in shadow mode nothing is asked).
 
 The environment check is this plugin's word: gcp-core does not compare it with the files. With or without auto-merge,

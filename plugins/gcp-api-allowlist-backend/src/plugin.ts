@@ -308,6 +308,7 @@ export const gcpApiAllowlistPlugin = createBackendPlugin({
         );
         const autoMergeScope: AutoMergeScope = {
           builtInPatcher,
+          checkedProvider: () => gitops.honoursExpectedVersions === true,
           environments: autoMergeEnvironments,
           ownFile: projectId =>
             hasOwnFile(
@@ -320,6 +321,10 @@ export const gcpApiAllowlistPlugin = createBackendPlugin({
           if (!builtInPatcher) {
             logger.warn(
               `${GCP_API_ALLOWLIST_CONFIG_ROOT}.gitops.autoMergeAllowedTier has no effect: it needs a built-in patcher`,
+            );
+          } else if (!autoMergeScope.checkedProvider()) {
+            logger.warn(
+              `${GCP_API_ALLOWLIST_CONFIG_ROOT}.gitops.autoMergeAllowedTier has no effect: the GitOps provider does not say it honours expectedVersions`,
             );
           } else if (autoMergeEnvironments.length === 0) {
             logger.warn(
