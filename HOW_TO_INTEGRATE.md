@@ -264,18 +264,24 @@ install: the one of [README › Install](README.md#install), or the one of the p
 **To go back to an older commit**: a version older than the database does not start (`The migration directory is
 corrupt`). Stop every replica, back the database up, then, in the database of this plugin (by default Backstage's
 `backstage_plugin_gcp-api-allowlist`), run the block of each migration the older version does not have, newest first.
-The history then loses what that column held.
+The history then loses what that column held. Run them with
+`psql -v ON_ERROR_STOP=1`: each block is one transaction, so if a statement is refused (the role must own the table),
+nothing of the block is done. Fix the cause and run it again, or restore the backup you just took.
 
 ```sql
 -- 20261224_003_change_request_auto_merge (auto-merge, #34)
+BEGIN;
 ALTER TABLE api_change_requests DROP COLUMN auto_merge;
 DELETE FROM api_allowlist_knex_migrations WHERE name = '20261224_003_change_request_auto_merge';
+COMMIT;
 ```
 
 ```sql
 -- 20261207_002_change_request_mr_id
+BEGIN;
 ALTER TABLE api_change_requests DROP COLUMN mr_id;
 DELETE FROM api_allowlist_knex_migrations WHERE name = '20261207_002_change_request_mr_id';
+COMMIT;
 ```
 
 **To move to a newer commit**: replace `<sha>` in every line above, copy the gcp-core lines of this repository's root
