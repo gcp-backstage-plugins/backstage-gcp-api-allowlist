@@ -2954,8 +2954,8 @@ __metadata:
     "@backstage/plugin-permission-common": "npm:^0.9.13"
     "@gcp-backstage/backstage-plugin-gcp-api-allowlist-common": "workspace:^"
     "@gcp-backstage/backstage-plugin-gcp-api-allowlist-node": "workspace:^"
-    "@gcp-backstage/backstage-plugin-gcp-core-common": "git+https://github.com/gcp-backstage-plugins/backstage-gcp-core.git#workspace=@gcp-backstage/backstage-plugin-gcp-core-common&commit=2a22d711ae1326598267233db546dc197be5c16a"
-    "@gcp-backstage/backstage-plugin-gcp-core-node": "git+https://github.com/gcp-backstage-plugins/backstage-gcp-core.git#workspace=@gcp-backstage/backstage-plugin-gcp-core-node&commit=2a22d711ae1326598267233db546dc197be5c16a"
+    "@gcp-backstage/backstage-plugin-gcp-core-common": "git+https://github.com/gcp-backstage-plugins/backstage-gcp-core.git#workspace=@gcp-backstage/backstage-plugin-gcp-core-common&commit=7f3f283e21e5932024d295ccae680f09b0152825"
+    "@gcp-backstage/backstage-plugin-gcp-core-node": "git+https://github.com/gcp-backstage-plugins/backstage-gcp-core.git#workspace=@gcp-backstage/backstage-plugin-gcp-core-node&commit=7f3f283e21e5932024d295ccae680f09b0152825"
     "@types/express": "npm:^4.17.25"
     "@types/supertest": "npm:^7.2.1"
     express: "npm:^4.22.1"
@@ -2971,7 +2971,7 @@ __metadata:
   dependencies:
     "@backstage/cli": "npm:^0.36.8"
     "@backstage/plugin-permission-common": "npm:^0.9.13"
-    "@gcp-backstage/backstage-plugin-gcp-core-common": "git+https://github.com/gcp-backstage-plugins/backstage-gcp-core.git#workspace=@gcp-backstage/backstage-plugin-gcp-core-common&commit=2a22d711ae1326598267233db546dc197be5c16a"
+    "@gcp-backstage/backstage-plugin-gcp-core-common": "git+https://github.com/gcp-backstage-plugins/backstage-gcp-core.git#workspace=@gcp-backstage/backstage-plugin-gcp-core-common&commit=7f3f283e21e5932024d295ccae680f09b0152825"
     ajv: "npm:8.20.0"
     ajv-formats: "npm:3.0.1"
     yaml: "npm:^2.2.2"
@@ -3001,8 +3001,8 @@ __metadata:
     "@backstage/test-utils": "npm:^1.8.0"
     "@backstage/ui": "npm:^0.20.0"
     "@gcp-backstage/backstage-plugin-gcp-api-allowlist-common": "workspace:^"
-    "@gcp-backstage/backstage-plugin-gcp-core-common": "git+https://github.com/gcp-backstage-plugins/backstage-gcp-core.git#workspace=@gcp-backstage/backstage-plugin-gcp-core-common&commit=2a22d711ae1326598267233db546dc197be5c16a"
-    "@gcp-backstage/backstage-plugin-gcp-core-react": "git+https://github.com/gcp-backstage-plugins/backstage-gcp-core.git#workspace=@gcp-backstage/backstage-plugin-gcp-core-react&commit=2a22d711ae1326598267233db546dc197be5c16a"
+    "@gcp-backstage/backstage-plugin-gcp-core-common": "git+https://github.com/gcp-backstage-plugins/backstage-gcp-core.git#workspace=@gcp-backstage/backstage-plugin-gcp-core-common&commit=7f3f283e21e5932024d295ccae680f09b0152825"
+    "@gcp-backstage/backstage-plugin-gcp-core-react": "git+https://github.com/gcp-backstage-plugins/backstage-gcp-core.git#workspace=@gcp-backstage/backstage-plugin-gcp-core-react&commit=7f3f283e21e5932024d295ccae680f09b0152825"
     "@testing-library/dom": "npm:^10.0.0"
     "@testing-library/jest-dom": "npm:^6.0.0"
     "@testing-library/react": "npm:^16.0.0"
@@ -3020,9 +3020,9 @@ __metadata:
   languageName: unknown
   linkType: soft
 
-"@gcp-backstage/backstage-plugin-gcp-core-common@git+https://github.com/gcp-backstage-plugins/backstage-gcp-core.git#workspace=@gcp-backstage/backstage-plugin-gcp-core-common&commit=2a22d711ae1326598267233db546dc197be5c16a":
+"@gcp-backstage/backstage-plugin-gcp-core-common@git+https://github.com/gcp-backstage-plugins/backstage-gcp-core.git#workspace=@gcp-backstage/backstage-plugin-gcp-core-common&commit=7f3f283e21e5932024d295ccae680f09b0152825":
   version: 0.2.0
-  resolution: "@gcp-backstage/backstage-plugin-gcp-core-common@https://github.com/gcp-backstage-plugins/backstage-gcp-core.git#workspace=%40gcp-backstage%2Fbackstage-plugin-gcp-core-common&commit=2a22d711ae1326598267233db546dc197be5c16a"
+  resolution: "@gcp-backstage/backstage-plugin-gcp-core-common@https://github.com/gcp-backstage-plugins/backstage-gcp-core.git#workspace=%40gcp-backstage%2Fbackstage-plugin-gcp-core-common&commit=7f3f283e21e5932024d295ccae680f09b0152825"
   dependencies:
     "@backstage/plugin-permission-common": "npm:^0.9.13"
     zod: "npm:^4.6.7"
@@ -3030,9 +3030,9 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@gcp-backstage/backstage-plugin-gcp-core-node@git+https://github.com/gcp-backstage-plugins/backstage-gcp-core.git#workspace=@gcp-backstage/backstage-plugin-gcp-core-node&commit=2a22d711ae1326598267233db546dc197be5c16a":
+"@gcp-backstage/backstage-plugin-gcp-core-node@git+https://github.com/gcp-backstage-plugins/backstage-gcp-core.git#workspace=@gcp-backstage/backstage-plugin-gcp-core-node&commit=7f3f283e21e5932024d295ccae680f09b0152825":
   version: 0.2.0
-  resolution: "@gcp-backstage/backstage-plugin-gcp-core-node@https://github.com/gcp-backstage-plugins/backstage-gcp-core.git#workspace=%40gcp-backstage%2Fbackstage-plugin-gcp-core-node&commit=2a22d711ae1326598267233db546dc197be5c16a"
+  resolution: "@gcp-backstage/backstage-plugin-gcp-core-node@https://github.com/gcp-backstage-plugins/backstage-gcp-core.git#workspace=%40gcp-backstage%2Fbackstage-plugin-gcp-core-node&commit=7f3f283e21e5932024d295ccae680f09b0152825"
   dependencies:
     "@backstage/backend-plugin-api": "npm:^1.12.0"
     "@backstage/catalog-client": "npm:^1.16.4"
@@ -3047,13 +3047,13 @@ __metadata:
     ldapts: "npm:^9.3.11"
     nodemailer: "npm:^10.6.1"
     zod: "npm:^4.6.7"
-  checksum: 10c0/b481406e5b5b0447436f4388e8a0156cbecdf3149aff78cb55ef07c233ef4d9f37719231e0793c4149b610ab5c204df735ecd85691724dd15ba65b981c7b1698
+  checksum: 10c0/f4037ccf2dc7ebe49831e737d631d8012e6af9dad5d8ad7cf39d903059ec7da8cc66ec6f2c1877c0222b31361c56a7b4adf4d93378c12f0e2734ed238117e476
   languageName: node
   linkType: hard
 
-"@gcp-backstage/backstage-plugin-gcp-core-react@git+https://github.com/gcp-backstage-plugins/backstage-gcp-core.git#workspace=@gcp-backstage/backstage-plugin-gcp-core-react&commit=2a22d711ae1326598267233db546dc197be5c16a":
+"@gcp-backstage/backstage-plugin-gcp-core-react@git+https://github.com/gcp-backstage-plugins/backstage-gcp-core.git#workspace=@gcp-backstage/backstage-plugin-gcp-core-react&commit=7f3f283e21e5932024d295ccae680f09b0152825":
   version: 0.2.0
-  resolution: "@gcp-backstage/backstage-plugin-gcp-core-react@https://github.com/gcp-backstage-plugins/backstage-gcp-core.git#workspace=%40gcp-backstage%2Fbackstage-plugin-gcp-core-react&commit=2a22d711ae1326598267233db546dc197be5c16a"
+  resolution: "@gcp-backstage/backstage-plugin-gcp-core-react@https://github.com/gcp-backstage-plugins/backstage-gcp-core.git#workspace=%40gcp-backstage%2Fbackstage-plugin-gcp-core-react&commit=7f3f283e21e5932024d295ccae680f09b0152825"
   dependencies:
     "@backstage/core-plugin-api": "npm:^1.13.0"
     "@gcp-backstage/backstage-plugin-gcp-core-common": "npm:^0.2.0"
