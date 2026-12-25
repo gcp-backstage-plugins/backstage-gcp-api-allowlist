@@ -24,7 +24,7 @@ the date they reached `master` (UTC). Pending entries are in [changelog.d/](chan
 
 ### To do when you upgrade
 
-- Move the `gcp-core` lines of your `resolutions` with the plugin's (#80).
+- Move the `gcp-core` lines of your `resolutions` with the plugin's, `gcp-core-backend` included (#80).
 - A migration adds a column to `api_change_requests`. To go back to an older commit, follow
   [Install from GitHub](HOW_TO_INTEGRATE.md#install-from-github) (#80).
 - If you had `gitops.autoMergeAllowedTier: true`, it now takes effect (shadow mode off, a built-in patcher) for the
@@ -63,8 +63,10 @@ the date they reached `master` (UTC). Pending entries are in [changelog.d/](chan
 
 ### To do when you upgrade
 
-- `gcp-core` 0.2.0: going live needs `gcpCore.shadowMode: false` as well as `gcpApiAllowlist.shadowMode: false`, and
-  an e-mail carried by more than one catalog `User` entity is refused (#59).
+- `gcp-core` 0.2.0: `gcpCore.shadowMode` now also covers the writes of its Google clients. This plugin only reads
+  through them and already needed `gcpCore.shadowMode: false` to go live; another plugin of the same backend that
+  writes through them needs it too (#59).
+- An e-mail carried by more than one catalog `User` entity is now refused (#59).
 
 ## 2026-12-11
 
