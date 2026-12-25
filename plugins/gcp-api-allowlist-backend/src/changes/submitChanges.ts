@@ -7,6 +7,7 @@ import {
   GCP_API_ALLOWLIST_PLUGIN_ID,
   LoadedCatalog,
   mergeProjectApis,
+  RepositoryCheck,
   StagedToggle,
   ToggleBatchDiff,
 } from '@gcp-backstage/backstage-plugin-gcp-api-allowlist-common';
@@ -172,11 +173,6 @@ export interface ChangeSubmitterSettings {
   branchPrefix: string;
   /** `gcpApiAllowlist.shadowMode` OR `gcpCore.shadowMode`. */
   shadowMode: boolean;
-  /**
-   * Set only while `gcpCore.shadowMode` is on: a dry run then asks gcp-core to open the request, which it plans with
-   * every read and refusal of the provider and never writes. With that switch off the same call writes.
-   */
-  previewThroughCore?: boolean;
   /** `itsm.recordSelfServiceChanges`. */
   recordInItsm: boolean;
   /**
@@ -188,6 +184,32 @@ export interface ChangeSubmitterSettings {
   autoMerge?: AutoMergeScope;
   /** `gitops.projectFiles`: the file of the projects the path template does not name (see `resolveProjectFile`). */
   projectFiles?: ReadonlyMap<string, string>;
+  /** Longest wait for a read of the Git repository (default {@link FORGE_DEADLINE_MS}). */
+  forgeDeadlineMs?: number;
+}
+
+/** A dry run holds the project's lock while the repository is read: never for as long as the forge takes. */
+export const FORGE_DEADLINE_MS = 20_000;
+
+/** A read of the forge that is given up after `ms`; what it then answers is ignored. */
+async function within<T>(ms: number, read: Promise<T>): Promise<T> {
+  let timer: NodeJS.Timeout | undefined;
+  const late = new Promise<never>((_resolve, reject) => {
+    timer = setTimeout(
+      () =>
+        reject(
+          new GcpCoreError('UPSTREAM_UNAVAILABLE', 'the forge is late', {
+            reason: 'unavailable',
+          }),
+        ),
+      ms,
+    );
+  });
+  try {
+    return await Promise.race([read, late]);
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 /** Why a change is not asked to merge by itself, as the audit log keeps it. */
@@ -202,7 +224,6 @@ export type AutoMergeRefusal =
   | 'catalog-unconfirmed'
   | 'file-change'
   | 'file-unversioned'
-  | 'file-unwritable'
   | 'not-announced';
 
 const FILE_CHANGED = 'file-changed';
@@ -450,29 +471,21 @@ export function createChangeSubmitter(options: {
   const lock = options.lock ?? noLock;
   const ledger = options.ledger ?? directLedger(options.changes, options.audit);
   const { settings } = options;
-  /**
-   * Files the provider refused to write as they are (a link, say), by path, with the version then read. Nothing tells
-   * it before the request is opened, so it is kept here (this process only) to announce no merge for them again.
-   */
-  const unwritable = new Map<string, string | undefined>();
-  const UNWRITABLE: ReadonlySet<unknown> = new Set([
-    'iac-file-link',
-    'iac-directory-too-large',
-  ]);
   type OpenInput = Parameters<GcpGitOpsProvider['openChangeRequest']>[0];
   /**
    * Opens the request on the first free branch from `firstAttempt`, at most {@link MAX_BRANCH_ATTEMPTS} names. Any
    * error other than an existing branch, and the last existing branch, end the submission.
    */
-  const openOnFreeBranch = async (
+  const openOnFreeBranch = async <T>(
     projectId: string,
     firstAttempt: number,
     input: (attempt: number) => OpenInput,
-  ) => {
+    send: (request: OpenInput) => Promise<T>,
+  ): Promise<T> => {
     for (let i = 0; ; i++) {
       const request = input(firstAttempt + i);
       try {
-        return await options.gitops.openChangeRequest(request);
+        return await send(request);
       } catch (error) {
         const details = (
           error as { details?: { reason?: unknown; branchLeft?: unknown } }
@@ -505,6 +518,137 @@ export function createChangeSubmitter(options: {
     }
   };
 
+  const read = <T>(answer: Promise<T>) =>
+    within(settings.forgeDeadlineMs ?? FORGE_DEADLINE_MS, answer);
+
+  /**
+   * What gcp-core's read-only preview says of the request `openChangeRequest` would be given: it writes nothing,
+   * whatever the shadow switches say and however the service was composed. A provider without it leaves the
+   * repository unchecked: `openChangeRequest` is never asked instead. `error`: the refusal, told as a real one.
+   */
+  async function checkRepository(
+    projectId: string,
+    firstAttempt: number,
+    input: (attempt: number) => OpenInput,
+  ): Promise<{ check: RepositoryCheck; error?: GcpCoreError }> {
+    const { gitops } = options;
+    if (!gitops.previewChangeRequest) {
+      return { check: { checked: false, notChecked: [] } };
+    }
+    let notChecked: string[] = [];
+    try {
+      await openOnFreeBranch(projectId, firstAttempt, input, async request => {
+        const answer = await read(gitops.previewChangeRequest!(request));
+        notChecked = answer.notChecked;
+        if (!answer.refusal) return;
+        const { code, message, reason, paths, cause } = answer.refusal;
+        throw new GcpCoreError(code, message, {
+          // Our own mutation says that the file is no longer the one read.
+          reason: cause?.reason === FILE_CHANGED ? FILE_CHANGED : reason,
+          paths,
+        });
+      });
+      return { check: { checked: true, notChecked } };
+    } catch (error) {
+      const refused = error as GcpCoreError;
+      return {
+        // A forge that did not answer says nothing about the change: the repository was not checked.
+        check: {
+          checked: refused.code !== 'UPSTREAM_UNAVAILABLE',
+          notChecked,
+          refusal: refused.message,
+        },
+        error: refused,
+      };
+    }
+  }
+
+  /** The request given to the forge, or to its preview, for one branch name. */
+  function changeInput(input: {
+    projectId: string;
+    actorEmail: string;
+    environment: string | undefined;
+    diff: ToggleBatchDiff;
+    path: string;
+    before: string;
+    after: string;
+    version: string | undefined;
+    branch: string;
+    autoMerge: boolean;
+  }): OpenInput {
+    const { projectId, environment, diff, path, before, after, branch } = input;
+    const changed = [
+      ...diff.apisToEnable.map(s => `+${s}`),
+      ...diff.apisToDisable.map(s => `-${s}`),
+    ];
+    // Title, commit subject and ITSM summary are capped (forgeText) at their length once gcp-core made them inert;
+    // the description lists what fits there, and the file change holds every API.
+    const title = fitList(
+      `API allowlist: ${projectId}: ${diff.summary}`,
+      changed,
+      FORGE_TITLE_MAX_LENGTH,
+      inertLengthBound,
+    );
+    return {
+      repository: settings.repository,
+      baseBranch: settings.targetBranch,
+      branch,
+      title,
+      description: changeDescription({
+        actorEmail: input.actorEmail,
+        projectId,
+        environment,
+        apisToEnable: diff.apisToEnable,
+        apisToDisable: diff.apisToDisable,
+        branch,
+        autoMerge: input.autoMerge,
+        ...(settings.requestPageUrl
+          ? { requestPageUrl: settings.requestPageUrl }
+          : {}),
+      }),
+      commitMessage: title,
+      mutations: [
+        {
+          path,
+          apply: (current: string | undefined) => {
+            if (current === before) return after;
+            throw fileChanged();
+          },
+        },
+      ],
+      // gcp-core writes nothing if the file is not the version read (`expectedVersions`). The content is compared
+      // too, for a provider of the adopter that gives no version or does not check it.
+      ...(input.version ? { expectedVersions: { [path]: input.version } } : {}),
+      ...(input.autoMerge ? { autoMerge: true, environment } : {}),
+      actorEmail: input.actorEmail,
+      // Checked by gcp-core, then kept intact in the title and description.
+      projectId,
+    };
+  }
+
+  /** The branch names of this batch: the first one free in the request records, then the next ones. */
+  async function branchNames(
+    projectId: string,
+    diff: ToggleBatchDiff,
+    before: string,
+  ) {
+    const base = changeBranchName(
+      settings.branchPrefix,
+      projectId,
+      diff.apisToEnable,
+      diff.apisToDisable,
+      before,
+    );
+    // A closed request leaves its branch behind: each new attempt of the same batch takes the next name.
+    const firstAttempt =
+      (await options.changes.countBranchAttempts(projectId, base)) + 1;
+    return {
+      firstAttempt,
+      branchFor: (attempt: number) =>
+        attempt === 1 ? base : `${base}-${attempt}`,
+    };
+  }
+
   /**
    * No other change request of the project waits on the forge. One that does may merge while this one is being
    * written, and gcp-core writes the whole file: what it added would be taken out again, unread. Asked of the
@@ -514,12 +658,14 @@ export function createChangeSubmitter(options: {
     for (const change of open.filter(c => c.status === 'MR_OPEN')) {
       if (!change.mrId) return false;
       try {
-        const state = await options.gitops.getChangeRequestState({
-          repository: settings.repository,
-          id: change.mrId,
-          url: change.mrUrl ?? '',
-          branch: change.branch ?? '',
-        });
+        const state = await read(
+          options.gitops.getChangeRequestState({
+            repository: settings.repository,
+            id: change.mrId,
+            url: change.mrUrl ?? '',
+            branch: change.branch ?? '',
+          }),
+        );
         if (state !== 'merged' && state !== 'closed') return false;
       } catch {
         return false;
@@ -574,10 +720,7 @@ export function createChangeSubmitter(options: {
     after: string;
     apisToEnable: readonly string[];
     noneOpen: boolean;
-    path: string;
-    /** The provider gave a version of the file read, so gcp-core can refuse to write over another one. */
     versioned: boolean;
-    fileVersion: string | undefined;
   }): Promise<AutoMergeRefusal | undefined> {
     const scope = scopeRefusal(
       settings.autoMerge!,
@@ -586,11 +729,6 @@ export function createChangeSubmitter(options: {
     );
     // An environment gcp-core does not list is told last: the outcome `not_allowed` means nothing else was wrong.
     if (scope && scope !== 'environment-not-allowed') return scope;
-    if (
-      unwritable.has(input.path) &&
-      unwritable.get(input.path) === input.fileVersion
-    )
-      return 'file-unwritable';
     if (!input.noneOpen) return 'open-change';
     if (!input.versioned) return 'file-unversioned';
     if (!addsOnly(input.before, input.after, input.apisToEnable)) {
@@ -655,12 +793,14 @@ export function createChangeSubmitter(options: {
       const noneOpen = await noOpenChange(
         await options.changes.listOpen(projectId),
       );
-      const read = await options.gitops.readFileVersion(
-        settings.repository,
-        path,
-        settings.targetBranch,
+      const file = await read(
+        options.gitops.readFileVersion(
+          settings.repository,
+          path,
+          settings.targetBranch,
+        ),
       );
-      const before = read?.content ?? '';
+      const before = file?.content ?? '';
       if (before.trim() === '') return review;
       const after = options.patcher.applyPatch({
         projectId,
@@ -679,11 +819,35 @@ export function createChangeSubmitter(options: {
         after,
         apisToEnable: diff.apisToEnable,
         noneOpen,
-        versioned: Boolean(read?.version),
-        path,
-        fileVersion: read?.version,
+        versioned: Boolean(file?.version),
       });
-      return { autoMerge: { mayMerge: !refusal } };
+      const { firstAttempt, branchFor } = await branchNames(
+        projectId,
+        diff,
+        before,
+      );
+      // A file that cannot be written is told before anything is sent: no merge is announced for it.
+      const { check } = await checkRepository(
+        projectId,
+        firstAttempt,
+        attempt =>
+          changeInput({
+            projectId,
+            actorEmail: user.email,
+            environment,
+            diff,
+            path,
+            before,
+            after,
+            version: file?.version,
+            branch: branchFor(attempt),
+            autoMerge: !refusal,
+          }),
+      );
+      return {
+        autoMerge: { mayMerge: !refusal && !check.refusal },
+        repositoryCheck: check,
+      };
     } catch {
       // The sending reports the error; the announcement only never promises.
       return review;
@@ -696,7 +860,11 @@ export function createChangeSubmitter(options: {
     projectId: string,
     batch: ChangeBatch,
     permissions: { mayToggle: boolean },
-  ): Promise<{ request: ChangeRequest; diff: ToggleBatchDiff }> {
+  ): Promise<{
+    request: ChangeRequest;
+    diff: ToggleBatchDiff;
+    repositoryCheck?: RepositoryCheck;
+  }> {
     const locked = await lock(projectId, () =>
       submitLocked(user, projectId, batch, permissions),
     );
@@ -715,7 +883,11 @@ export function createChangeSubmitter(options: {
     projectId: string,
     batch: ChangeBatch,
     permissions: { mayToggle: boolean },
-  ): Promise<{ request: ChangeRequest; diff: ToggleBatchDiff }> {
+  ): Promise<{
+    request: ChangeRequest;
+    diff: ToggleBatchDiff;
+    repositoryCheck?: RepositoryCheck;
+  }> {
     const live = await changeableProject(user, projectId, permissions);
 
     // Compared with the toggles as sent: once pending, the switchboard rows no longer offer them.
@@ -821,10 +993,12 @@ export function createChangeSubmitter(options: {
     let baseCommitSha: string | undefined;
     let version: Awaited<ReturnType<GcpGitOpsProvider['readFileVersion']>>;
     try {
-      version = await options.gitops.readFileVersion(
-        settings.repository,
-        path,
-        settings.targetBranch,
+      version = await read(
+        options.gitops.readFileVersion(
+          settings.repository,
+          path,
+          settings.targetBranch,
+        ),
       );
       before = version?.content ?? '';
       baseCommitSha = version?.commitSha;
@@ -885,32 +1059,16 @@ export function createChangeSubmitter(options: {
       );
     }
 
-    const baseBranch = changeBranchName(
-      settings.branchPrefix,
+    const { firstAttempt, branchFor } = await branchNames(
       projectId,
-      diff.apisToEnable,
-      diff.apisToDisable,
+      diff,
       before,
     );
-    // A closed request leaves its branch behind: each new attempt of the same batch takes the next name.
-    const firstAttempt =
-      (await options.changes.countBranchAttempts(projectId, baseBranch)) + 1;
-    const branchFor = (attempt: number) =>
-      attempt === 1 ? baseBranch : `${baseBranch}-${attempt}`;
     let branch = branchFor(firstAttempt);
-    // Title, commit subject and ITSM summary are capped (forgeText) at their length once gcp-core made them inert; the
-    // description lists what fits there, the details of a capped ITSM hook too ({@link itsmDetails}), and the file change
-    // holds every API.
     const changed = [
       ...diff.apisToEnable.map(s => `+${s}`),
       ...diff.apisToDisable.map(s => `-${s}`),
     ];
-    const title = fitList(
-      `API allowlist: ${projectId}: ${diff.summary}`,
-      changed,
-      FORGE_TITLE_MAX_LENGTH,
-      inertLengthBound,
-    );
     const summary = fitList(
       diff.summary,
       changed,
@@ -931,68 +1089,41 @@ export function createChangeSubmitter(options: {
           apisToEnable: diff.apisToEnable,
           noneOpen,
           versioned: Boolean(version?.version),
-          path,
-          fileVersion: version?.version,
         })) ?? (batch.autoMerge === true ? undefined : 'not-announced');
     }
     const askAutoMerge = Boolean(autoMergeOn && !refusal);
-    // gcp-core writes nothing if the file is not the version read here (`expectedVersions`). The content is compared
-    // too, for a provider of the adopter that gives no version or does not check it.
-    const expectedVersions = version?.version
-      ? { [path]: version.version }
-      : undefined;
-    const mutation = {
-      path,
-      apply: (current: string | undefined) => {
-        if (current === before) return after;
-        throw fileChanged();
-      },
-    };
-
     const openInput = (attempt: number): OpenInput => {
       branch = branchFor(attempt);
-      return {
-        repository: settings.repository,
-        baseBranch: settings.targetBranch,
-        branch,
-        title,
-        description: changeDescription({
-          actorEmail: user.email,
-          projectId,
-          environment: project.environment,
-          apisToEnable: diff.apisToEnable,
-          apisToDisable: diff.apisToDisable,
-          branch,
-          autoMerge: askAutoMerge,
-          ...(settings.requestPageUrl
-            ? { requestPageUrl: settings.requestPageUrl }
-            : {}),
-        }),
-        commitMessage: title,
-        mutations: [mutation],
-        ...(expectedVersions ? { expectedVersions } : {}),
-        ...(askAutoMerge
-          ? { autoMerge: true, environment: project.environment }
-          : {}),
-        actorEmail: user.email,
-        // Checked by gcp-core, then kept intact in the title and description.
+      return changeInput({
         projectId,
-      };
+        actorEmail: user.email,
+        environment: project.environment,
+        diff,
+        path,
+        before,
+        after,
+        version: version?.version,
+        branch,
+        autoMerge: askAutoMerge,
+      });
     };
 
-    if (settings.shadowMode && settings.previewThroughCore) {
-      try {
-        await openOnFreeBranch(projectId, firstAttempt, openInput);
-      } catch (error) {
-        const reason = String(
-          (error as { details?: { reason?: unknown } })?.details?.reason,
-        );
-        const { message } = safeErrorSummary(error);
+    // A dry run reads the repository through the preview alone: nothing below opens anything in shadow mode.
+    let repositoryCheck: RepositoryCheck | undefined;
+    if (settings.shadowMode) {
+      const { check, error } = await checkRepository(
+        projectId,
+        firstAttempt,
+        openInput,
+      );
+      if (error) {
+        const reason = String(error.details?.reason);
         options.logger.warn(
-          `${GCP_API_ALLOWLIST_PLUGIN_ID}: the dry run of project ${projectId} was refused: ${message}`,
+          `${GCP_API_ALLOWLIST_PLUGIN_ID}: the dry run of project ${projectId} was refused: ${error.message}`,
         );
-        return fail(error as Error, reason, { file: path, message });
+        return fail(error, reason, { file: path, message: error.message });
       }
+      repositoryCheck = check;
     }
 
     // shadowWrite's audit entry is held back and written in the transaction of the row it describes.
@@ -1014,19 +1145,24 @@ export function createChangeSubmitter(options: {
           apisToEnable: diff.apisToEnable,
           apisToDisable: diff.apisToDisable,
           ...(settings.shadowMode
-            ? { fileChange: fileChangeSummary(before, after) }
+            ? {
+                fileChange: fileChangeSummary(before, after),
+                repositoryCheck,
+              }
             : {}),
         },
         // The provider's error text never reaches shadowWrite's audit entry or the client.
-        write: () => openOnFreeBranch(projectId, firstAttempt, openInput),
+        // Never called in shadow mode.
+        write: () =>
+          openOnFreeBranch(projectId, firstAttempt, openInput, request =>
+            options.gitops.openChangeRequest(request),
+          ),
       });
     } catch (error) {
       const why = {
         reason: (error as { details?: { reason?: unknown } })?.details?.reason,
         message: safeErrorSummary(error).message,
       };
-      if (UNWRITABLE.has(why.reason)) unwritable.set(path, version?.version);
-      else unwritable.delete(path);
       // Our own sentences and reason codes only: no text of the provider reaches the log.
       options.logger.warn(
         `${GCP_API_ALLOWLIST_PLUGIN_ID}: the change of project ${projectId} was not opened: ${why.message}`,
@@ -1063,7 +1199,11 @@ export function createChangeSubmitter(options: {
         await held.flush(tx.audit, branch);
         return created;
       });
-      return { request: { ...row, branch, decisionReason }, diff };
+      return {
+        request: { ...row, branch, decisionReason },
+        diff,
+        ...(repositoryCheck ? { repositoryCheck } : {}),
+      };
     }
 
     // gcp-core gives '' when the provider's link is not an https URL it keeps (safeLink): no link then.

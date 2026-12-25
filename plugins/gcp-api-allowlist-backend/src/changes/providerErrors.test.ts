@@ -1,5 +1,6 @@
 import {
   GcpCoreError,
+  GitOpsRefusalReason,
   redactText,
 } from '@gcp-backstage/backstage-plugin-gcp-core-common';
 import {
@@ -99,7 +100,7 @@ describe('explainProviderError', () => {
       link('t0', 'envs'),
       'CONFLICT',
       'iac-file-link',
-      'linked directory (envs)',
+      'under a linked directory (envs): name the file it points to',
     ],
     [
       'the listing is truncated',
@@ -239,6 +240,51 @@ describe('explainProviderError', () => {
     )!;
     expect(opaque.message).not.toContain('<redacted>');
     expect(redactText(opaque.message)).toBe(opaque.message);
+  });
+
+  // Every reason gcp-core types: a new one does not compile until it has its sentence.
+  it.each(
+    Object.keys({
+      symlink: 1,
+      linked_directory: 1,
+      not_a_file: 1,
+      file_too_large: 1,
+      unreadable: 1,
+      listing_truncated: 1,
+      listing_too_large: 1,
+      file_moved: 1,
+      branch_exists: 1,
+      conflict: 1,
+      mutation_failed: 1,
+      invalid_request: 1,
+      unauthorised: 1,
+      forbidden: 1,
+      rate_limited: 1,
+      not_found: 1,
+      unavailable: 1,
+      upstream_error: 1,
+      misconfigured: 1,
+    } satisfies Record<Exclude<GitOpsRefusalReason, 'unexpected'>, 1>),
+  )('has a sentence of its own for %s', reason => {
+    const told = explainProviderError(
+      new GcpCoreError('UPSTREAM_ERROR', 'provider text token=s3cret', {
+        reason,
+      }),
+    )!;
+    expect(told.message).not.toContain('s3cret');
+    expect(redactText(told.message)).toBe(told.message);
+  });
+
+  it('recognises nothing by the text of a message', () => {
+    for (const message of [
+      'x: GitHub truncated the listing of its directory',
+      'x: GitLab lists more than 10000 entries in its directory',
+      'x is not a file',
+    ]) {
+      expect(
+        explainProviderError(new GcpCoreError('UPSTREAM_ERROR', message)),
+      ).toBeUndefined();
+    }
   });
 
   it('says nothing of an error it does not know', () => {

@@ -58,9 +58,9 @@ service account, a permission, a repository or a ticket project. Never write a c
    - **name the file itself, never a symbolic link to it**, here or through `filePathTemplate`: the built-in providers
      of gcp-core change neither a link nor a file under a linked directory, and the change fails (`iac-file-link`).
      Name the file it points to **only if no other project uses that file**: an entry makes the file the project's own,
-     which auto-merge trusts. A dry run tells it ([Token rights](#token-rights-of-the-git-provider)); with shadow mode
-     off nothing does before the request is sent (the announcement may still say "may merge" the first time). On GitLab
-     a link may read as a file that cannot be patched;
+     which auto-merge trusts. A dry run tells it ([Token rights](#token-rights-of-the-git-provider)), and so does the
+     review of a batch before anything is sent when auto-merge is on. On GitLab a link may read as a file that cannot
+     be patched;
    - an entry whose project id matches no project has no effect: check the spelling of each id. The backend warns at
      start about a key that no project id can be, but cannot tell that a well-formed id matches no project.
 5. **Git and pipeline**: which branch receives requests, whether the pipeline applies on merge, whether a change that
@@ -157,12 +157,18 @@ head of the target branch, the files and the listing of their directories.
 To open change requests: GitLab `api`; GitHub **Contents** and **Pull requests**: write. Same list in gcp-core's
 `HOW_TO_INTEGRATE.md`.
 
-**What shadow mode tests.** While `gcpCore.shadowMode` is on (its default), a dry run asks gcp-core to open the
-request: gcp-core plans it with the provider's reads and writes nothing. A missing read right (`token-refused`,
-`repository-not-found`) or a linked file (`iac-file-link`) then fails in the dry run, as it would for real. It does
-**not** test the write rights nor a repository rule on branch names or commit messages: those show at the first real
-send. With only `gcpApiAllowlist.shadowMode` on and gcp-core's switch off, the plugin asks gcp-core nothing (the same
-call would write), so none of this is tested, and the backend says so at start.
+**What a dry run tests.** In shadow mode, whichever of the two switches is on, the plugin asks gcp-core's read-only
+preview (`previewChangeRequest`) what the request would meet. It never opens a request, and the preview only reads.
+
+- **Tested:** the right to read (`token-refused`, `repository-not-found`), the target file, a linked file or directory
+  (`iac-file-link`) and the branch name. A refusal fails the dry run as it would fail a real send.
+- **Not tested** (`notChecked`): the right to write, and the rules of the repository (protected branches, push rules,
+  rulesets on branch names or commit messages). Those show at the first real send.
+
+The answer and the page say both. A GitOps provider of your own without `previewChangeRequest` cannot be checked: they
+then say that the repository was not checked, and `openChangeRequest` is not asked instead. A provider of your own that
+has the method answers for what it reads: gcp-core cannot prove that it writes nothing. A dry run waits at most 20
+seconds for each read, then fails with `forge-unavailable`.
 
 ## Phase 5. Wire
 
@@ -443,8 +449,9 @@ gcp-core's `HOW_TO_INTEGRATE.md` (GitOps auto-merge) gives the provider details.
 When the review of a batch is opened, the server says whether the change may merge by itself, from the state of that
 moment (`POST /api/gcp-api-allowlist/v1/projects/<project-id>/changes/preview`, which writes nothing). It decides
 again when the request is sent, and asks only when the review announced it (`autoMerge: true` in the request; an API
-client that does not send it never gets auto-merge) and all of this holds. Any doubt leaves the request open for a
-person:
+client that does not send it never gets auto-merge) and all of this holds. Before announcing, the server also asks
+gcp-core's read-only preview: no merge is announced for a change the Git provider would refuse, and the answer says why
+(`repositoryCheck`). Any doubt leaves the request open for a person:
 
 - every API of the batch is an addition of an `allowed` API, and so is every dependency it brings that is not already
   enabled; no removal, nothing `restricted`, `forbidden`, `locked` or uncatalogued;
