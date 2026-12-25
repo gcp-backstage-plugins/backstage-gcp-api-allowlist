@@ -1,0 +1,32 @@
+# Refuses a pull request of the GCP API allowlist plugin that does more than add list items (a removed line, say), in
+# YOUR IaC repository. Recommended in every case with auto-merge on; it does not replace testing the merged result
+# (HOW_TO_INTEGRATE.md, Auto-merge). Copy templates/ci/refuse-api-removal.sh to ci/ there and this file to
+# .github/workflows/, then make the check "refuse-api-removal" required in the target branch's ruleset. Set the branch
+# prefix below to `gitops.branchPrefix` if you changed it.
+name: Refuse API removal
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, labeled, unlabeled]
+
+permissions: {}
+
+jobs:
+  refuse-api-removal:
+    if: startsWith(github.head_ref, 'backstage/api-allowlist/')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Compare the request with where it branched off
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          REQUEST_LABELS: ${{ join(github.event.pull_request.labels.*.name, ',') }}
+        run: |
+          sh ci/refuse-api-removal.sh "$BASE_SHA" "$HEAD_SHA"

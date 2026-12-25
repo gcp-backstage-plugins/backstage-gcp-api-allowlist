@@ -13,6 +13,7 @@ import {
   AllowlistApiError,
   gcpApiAllowlistApiRef,
 } from '../api/AllowlistClient';
+import { autoMergeText } from './autoMergeText';
 import { BatchReviewDialog } from './BatchReviewDialog';
 import { ChangeHistory } from './ChangeHistory';
 import { ExceptionRequestDialog } from './ExceptionRequestDialog';
@@ -35,11 +36,14 @@ function LastChange(props: { request: ChangeRequestView }) {
       'Dry run: nothing sent. Shadow mode is on: the audit log records the diff that would have been committed.';
   } else if (request.status === 'MR_OPEN') {
     text = 'Merge request opened';
+  } else if (request.status === 'MERGED' && request.autoMerge) {
+    text = 'Merge request opened and already merged';
   } else if (request.status === 'PENDING_APPROVAL') {
     text = 'Exception requested: waiting for an admin';
   } else {
     text = `Request status: ${statusLabel(request.status)}`;
   }
+  const merge = request.shadow ? undefined : autoMergeText(request);
   return (
     <Box role="status" aria-label="Last change" my="2">
       <Text as="p">
@@ -53,6 +57,7 @@ function LastChange(props: { request: ChangeRequestView }) {
           </>
         )}
       </Text>
+      {merge && <Text as="p">{merge}</Text>}
     </Box>
   );
 }
@@ -224,6 +229,10 @@ export function AllowlistPage() {
           rows={rows}
           staged={staged}
           shadowMode={shadowMode}
+          autoMerge={
+            apis.response?.status === 'ok' &&
+            apis.response.autoMerge !== undefined
+          }
           onApplied={result => {
             setStaged({});
             afterWrite(result.request);

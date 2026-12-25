@@ -116,6 +116,19 @@ const MIGRATIONS: Record<string, Knex.Migration> = {
       });
     },
   },
+  // #34: what became of the auto-merge of a request. Nullable: earlier rows and the previous version never set it.
+  '20261224_003_change_request_auto_merge': {
+    async up(knex) {
+      await knex.schema.alterTable('api_change_requests', t => {
+        t.string('auto_merge', 32).nullable();
+      });
+    },
+    async down(knex) {
+      await knex.schema.alterTable('api_change_requests', t => {
+        t.dropColumn('auto_merge');
+      });
+    },
+  },
 };
 
 const source: Knex.MigrationSource<string> = {

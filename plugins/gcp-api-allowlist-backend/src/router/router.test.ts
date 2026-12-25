@@ -371,7 +371,9 @@ describe('createApiRouter', () => {
     const { server } = app({
       allow: ALL,
       openChangeRequest: async input => {
-        throw new GcpCoreError('CONFLICT', `Branch ${input.branch} exists`);
+        throw new GcpCoreError('CONFLICT', `Branch ${input.branch} exists`, {
+          reason: 'branch_exists',
+        });
       },
     });
     const res = await request(server)
@@ -458,6 +460,7 @@ describe('createApiRouter', () => {
     const { server } = app({
       allow: ALL,
       submitter: {
+        preview: async () => ({}),
         submit: async () => {
           throw new UnprocessableError('no environment', {
             reason: 'environment-missing',

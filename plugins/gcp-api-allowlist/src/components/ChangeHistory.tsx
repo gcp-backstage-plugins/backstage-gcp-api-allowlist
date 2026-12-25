@@ -23,6 +23,7 @@ import {
 } from '@gcp-backstage/backstage-plugin-gcp-core-react';
 import { gcpApiAllowlistApiRef } from '../api/AllowlistClient';
 import { statusLabel } from '../statusLabels';
+import { autoMergeText } from './autoMergeText';
 import { ErrorPanel, httpsUrl, WRAPPED } from './shared';
 
 /** Refresh interval of the history while a request is still moving (merge request, pipeline, approval). */
@@ -203,6 +204,11 @@ export function ChangeHistory(props: {
                   status={COLOUR[item.gitopsStatus] ?? 'grey'}
                   label={statusLabel(item.gitopsStatus)}
                 />
+                {autoMergeText(item) && (
+                  <Box style={{ ...WRAPPED, maxWidth: '20rem' }}>
+                    <Text>{autoMergeText(item)}</Text>
+                  </Box>
+                )}
               </Cell>
               <Cell>
                 <Flex gap="2" style={{ flexWrap: 'wrap' }}>

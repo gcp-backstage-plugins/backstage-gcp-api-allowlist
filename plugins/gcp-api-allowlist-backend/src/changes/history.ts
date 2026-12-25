@@ -102,6 +102,8 @@ export function createHistoryTracker(options: {
               requestId: request.id,
               from: request.status,
               to: update.status,
+              // What the plugin asked for; the forge's record says who merged.
+              ...(request.autoMerge ? { autoMerge: request.autoMerge } : {}),
             },
           });
         }

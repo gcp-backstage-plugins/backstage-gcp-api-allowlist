@@ -65,6 +65,11 @@ export function createApiRouter(options: {
   /** Effective shadow mode, shown to users as a dry-run banner. */
   shadowMode: boolean;
   catalog: () => CatalogSnapshot;
+  /** Set when auto-merge is on (#34): whether a change of a project in this environment may merge by itself. */
+  autoMergePossible?: (
+    projectId: string,
+    environment: string | undefined,
+  ) => boolean;
   syncCatalog: () => Promise<JobResult>;
   /** Reloads the catalog when another replica changed it (catalogSync.refresh). */
   refreshCatalog?: () => Promise<void>;
@@ -158,6 +163,16 @@ export function createApiRouter(options: {
       const body: ProjectApisResponse = {
         ...apis,
         project: toAllowlistProject(apis.project),
+        ...(apis.status === 'ok' && options.autoMergePossible
+          ? {
+              autoMerge: {
+                possible: options.autoMergePossible(
+                  apis.project.projectId,
+                  apis.project.environment,
+                ),
+              },
+            }
+          : {}),
       };
       res.json(body);
     }),
@@ -177,6 +192,24 @@ export function createApiRouter(options: {
         mayToggle: true,
       });
       res.status(201).json(result);
+    }),
+  );
+
+  router.post(
+    '/v1/projects/:projectId/changes/preview',
+    handle(async (req, res) => {
+      const user = await requireUser(
+        req,
+        gcpApiAllowlistProjectTogglePermission,
+      );
+      const id = projectId(req);
+      const body = changeBatchRequestSchema.safeParse(req.body);
+      if (!body.success) throw invalidRequest(body.error);
+      res.json(
+        await options.submitter.preview(user, id, body.data, {
+          mayToggle: true,
+        }),
+      );
     }),
   );
 

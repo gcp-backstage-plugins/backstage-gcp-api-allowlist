@@ -150,6 +150,7 @@ export function mockApi(
       shadowMode: false,
     })),
     getProjectApis: jest.fn(async () => apisResponse()),
+    previewChanges: jest.fn(async () => ({})),
     submitChanges: jest.fn(),
     requestException: jest.fn(),
     getHistory: jest.fn(async () => ({ items: [] })),
