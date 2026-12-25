@@ -332,6 +332,11 @@ export const gcpApiAllowlistPlugin = createBackendPlugin({
             );
           }
         }
+        if (shadowMode && deps.gcpCore.settings.shadowMode !== true) {
+          logger.warn(
+            `${GCP_API_ALLOWLIST_CONFIG_ROOT}.shadowMode is on and gcpCore.shadowMode is off: the dry run does not test the Git provider's rights nor the target file`,
+          );
+        }
         const submitter = submitterSettings
           ? createChangeSubmitter({
               reader,
@@ -348,6 +353,8 @@ export const gcpApiAllowlistPlugin = createBackendPlugin({
               confirmCatalogs: () => catalogSync.confirm(),
               settings: {
                 ...submitterSettings,
+                // gcp-core's switch alone: with it off, asking to open would write.
+                previewThroughCore: deps.gcpCore.settings.shadowMode === true,
                 ...(settings.gitops.autoMergeAllowedTier
                   ? { autoMerge: autoMergeScope }
                   : {}),

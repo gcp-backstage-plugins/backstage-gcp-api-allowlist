@@ -172,6 +172,11 @@ export interface ChangeSubmitterSettings {
   branchPrefix: string;
   /** `gcpApiAllowlist.shadowMode` OR `gcpCore.shadowMode`. */
   shadowMode: boolean;
+  /**
+   * Set only while `gcpCore.shadowMode` is on: a dry run then asks gcp-core to open the request, which it plans with
+   * every read and refusal of the provider and never writes. With that switch off the same call writes.
+   */
+  previewThroughCore?: boolean;
   /** `itsm.recordSelfServiceChanges`. */
   recordInItsm: boolean;
   /**
@@ -944,6 +949,52 @@ export function createChangeSubmitter(options: {
       },
     };
 
+    const openInput = (attempt: number): OpenInput => {
+      branch = branchFor(attempt);
+      return {
+        repository: settings.repository,
+        baseBranch: settings.targetBranch,
+        branch,
+        title,
+        description: changeDescription({
+          actorEmail: user.email,
+          projectId,
+          environment: project.environment,
+          apisToEnable: diff.apisToEnable,
+          apisToDisable: diff.apisToDisable,
+          branch,
+          autoMerge: askAutoMerge,
+          ...(settings.requestPageUrl
+            ? { requestPageUrl: settings.requestPageUrl }
+            : {}),
+        }),
+        commitMessage: title,
+        mutations: [mutation],
+        ...(expectedVersions ? { expectedVersions } : {}),
+        ...(askAutoMerge
+          ? { autoMerge: true, environment: project.environment }
+          : {}),
+        actorEmail: user.email,
+        // Checked by gcp-core, then kept intact in the title and description.
+        projectId,
+      };
+    };
+
+    if (settings.shadowMode && settings.previewThroughCore) {
+      try {
+        await openOnFreeBranch(projectId, firstAttempt, openInput);
+      } catch (error) {
+        const reason = String(
+          (error as { details?: { reason?: unknown } })?.details?.reason,
+        );
+        const { message } = safeErrorSummary(error);
+        options.logger.warn(
+          `${GCP_API_ALLOWLIST_PLUGIN_ID}: the dry run of project ${projectId} was refused: ${message}`,
+        );
+        return fail(error as Error, reason, { file: path, message });
+      }
+    }
+
     // shadowWrite's audit entry is held back and written in the transaction of the row it describes.
     const held = holdAudit();
     let written;
@@ -967,37 +1018,7 @@ export function createChangeSubmitter(options: {
             : {}),
         },
         // The provider's error text never reaches shadowWrite's audit entry or the client.
-        write: () =>
-          openOnFreeBranch(projectId, firstAttempt, attempt => {
-            branch = branchFor(attempt);
-            return {
-              repository: settings.repository,
-              baseBranch: settings.targetBranch,
-              branch,
-              title,
-              description: changeDescription({
-                actorEmail: user.email,
-                projectId,
-                environment: project.environment,
-                apisToEnable: diff.apisToEnable,
-                apisToDisable: diff.apisToDisable,
-                branch,
-                autoMerge: askAutoMerge,
-                ...(settings.requestPageUrl
-                  ? { requestPageUrl: settings.requestPageUrl }
-                  : {}),
-              }),
-              commitMessage: title,
-              mutations: [mutation],
-              ...(expectedVersions ? { expectedVersions } : {}),
-              ...(askAutoMerge
-                ? { autoMerge: true, environment: project.environment }
-                : {}),
-              actorEmail: user.email,
-              // Checked by gcp-core, then kept intact in the title and description.
-              projectId,
-            };
-          }),
+        write: () => openOnFreeBranch(projectId, firstAttempt, openInput),
       });
     } catch (error) {
       const why = {

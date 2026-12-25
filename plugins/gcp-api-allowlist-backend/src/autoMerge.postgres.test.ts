@@ -21,6 +21,7 @@ import {
 } from '@gcp-backstage/backstage-plugin-gcp-core-common';
 import {
   createGcpCoreService,
+  createGithubGitOpsProvider,
   createSimulatedGitOpsProvider,
   createSimulatedServiceUsageClient,
   GcpGitOpsProvider,
@@ -929,3 +930,147 @@ describeWithPostgres('auto-merge of allowed-tier change requests (#34)', () => {
     expect(a.forge.opened).toEqual([]);
   });
 });
+
+/** gcp-core's own GitHub provider, the forge faked at the HTTP level: what it reads, and whether it writes. */
+function github(options: { link?: boolean; refused?: boolean } = {}) {
+  const calls: string[] = [];
+  const tree = (name: string, mode: string, sha: string) => ({
+    tree: [{ path: name, mode, sha }],
+  });
+  const trees: Record<string, unknown> = {
+    t0: tree('projects', '040000', 't1'),
+    t1: tree('env-a', '040000', 't2'),
+    t2: tree('proj-a', '040000', 't3'),
+    t3: tree('apis.auto.tfvars', options.link ? '120000' : '100644', 'b1'),
+  };
+  const provider = createGithubGitOpsProvider({
+    apiBaseUrl: 'https://api.github.example.com',
+    token: 'test-token',
+    shadowMode: false,
+    fetch: async (url, init) => {
+      const { pathname } = new URL(url);
+      const route = decodeURIComponent(pathname).replace(
+        '/repos/infra/gcp',
+        '',
+      );
+      calls.push(`${init.method} ${route}`);
+      let status = 200;
+      let json: unknown = {};
+      if (route.startsWith('/contents/')) {
+        json = {
+          type: 'file',
+          encoding: 'base64',
+          content: Buffer.from(CONTENT).toString('base64'),
+          sha: 'b1',
+        };
+      } else if (route === '/commits') json = [{ sha: 'c0' }];
+      else if (route === '/git/ref/heads/main') {
+        status = options.refused ? 403 : 200;
+        json = { object: { sha: 'base' } };
+      } else if (route === '/git/commits/base') json = { tree: { sha: 't0' } };
+      else if (route.startsWith('/git/trees/')) {
+        json = trees[route.slice('/git/trees/'.length)];
+      } else status = 404;
+      return {
+        status,
+        ok: status < 300,
+        text: async () => JSON.stringify(json),
+      };
+    },
+  });
+  return { provider, calls };
+}
+
+describeWithPostgres(
+  'shadow mode through the preview of gcp-core (#91)',
+  () => {
+    let app: Awaited<ReturnType<typeof start>> | undefined;
+    afterEach(async () => {
+      await app?.close();
+      app = undefined;
+    });
+    const writes = (calls: string[]) =>
+      calls.filter(c => !c.startsWith('GET '));
+
+    it('plans the change through gcp-core and writes nothing', async () => {
+      const forge = github();
+      app = await start({ coreShadow: true, wrap: () => forge.provider });
+      const res = await app.send(['alpha']);
+      expect(res.status).toBe(201);
+      expect(res.body.request).toMatchObject({
+        status: 'REJECTED',
+        shadow: true,
+      });
+      // Read only by the plan, not by the plugin's own reading of the file.
+      expect(forge.calls).toContain('GET /git/trees/t3');
+      expect(writes(forge.calls)).toEqual([]);
+    });
+
+    it.each([
+      [
+        'a linked file',
+        { link: true },
+        409,
+        'iac-file-link',
+        'name the file it points to',
+      ],
+      [
+        'a right the token lacks',
+        { refused: true },
+        502,
+        'token-refused',
+        'lacks a right',
+      ],
+    ])(
+      'tells %s in the dry run, in the answer, the log and the audit',
+      async (_name, options, status, reason, words) => {
+        const forge = github(options);
+        const logger = mockServices.logger.mock();
+        logger.child.mockReturnValue(logger);
+        app = await start({
+          coreShadow: true,
+          wrap: () => forge.provider,
+          logger,
+        });
+
+        const res = await app.send(['alpha']);
+
+        expect(res.status).toBe(status);
+        expect(res.body.error.message).toContain(words);
+        expect(res.body.error.details).toEqual({ reason });
+        expect(logger.warn).toHaveBeenCalledWith(
+          expect.stringContaining(words),
+        );
+        const failed = await app.audit('gcp-api-allowlist.change.failed');
+        expect(failed.at(-1)!.details).toMatchObject({
+          reason,
+          message: expect.stringContaining(words),
+        });
+        expect(
+          (await app.knex('api_change_requests').select('status')).map(
+            r => r.status,
+          ),
+        ).toEqual(['FAILED']);
+        expect(writes(forge.calls)).toEqual([]);
+      },
+    );
+
+    // gcp-core's switch off: the same call would write. The plugin's switch alone must never reach it.
+    it('asks gcp-core nothing when only the plugin is in shadow mode, and says so at start', async () => {
+      const forge = github();
+      const logger = mockServices.logger.mock();
+      logger.child.mockReturnValue(logger);
+      app = await start({
+        plugin: { shadowMode: true },
+        wrap: () => forge.provider,
+        logger,
+      });
+      expect((await app.send(['alpha'])).status).toBe(201);
+      expect(forge.calls).not.toContain('GET /git/ref/heads/main');
+      expect(writes(forge.calls)).toEqual([]);
+      expect(logger.warn).toHaveBeenCalledWith(
+        expect.stringContaining('the dry run does not test'),
+      );
+    });
+  },
+);

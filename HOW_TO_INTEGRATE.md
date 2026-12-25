@@ -57,8 +57,9 @@ service account, a permission, a repository or a ticket project. Never write a c
    - a mapped file that is missing or empty fails the change (`iac-file-missing`, `iac-file-empty`);
    - **name the file itself, never a symbolic link to it**, here or through `filePathTemplate`: the built-in providers
      of gcp-core change neither a link nor a file under a linked directory, and the change fails (`iac-file-link`).
-     Nothing tells it before the request is sent for real (the announcement may still say "may merge" the first time;
-     on GitLab a link may read as a file that cannot be patched);
+     A dry run tells it ([Token rights](#token-rights-of-the-git-provider)); with shadow mode off nothing does before
+     the request is sent (the announcement may still say "may merge" the first time). On GitLab a link may read as a
+     file that cannot be patched;
    - an entry whose project id matches no project has no effect: check the spelling of each id. The backend warns at
      start about a key that no project id can be, but cannot tell that a well-formed id matches no project.
 5. **Git and pipeline**: which branch receives requests, whether the pipeline applies on merge, whether a change that
@@ -155,10 +156,12 @@ head of the target branch, the files and the listing of their directories.
 To open change requests: GitLab `api`; GitHub **Contents** and **Pull requests**: write. Same list in gcp-core's
 `HOW_TO_INTEGRATE.md`.
 
-**Shadow mode does not test these rights.** A dry run reads the file and stops before gcp-core plans or writes anything,
-so a token that lacks one of them passes in shadow mode and fails at the first real send (`token-refused`,
-`repository-not-found`). The same holds for a linked file and for a repository rule on commit messages. Check the
-rights before switching shadow mode off.
+**What shadow mode tests.** While `gcpCore.shadowMode` is on (its default), a dry run asks gcp-core to open the
+request: gcp-core plans it with the provider's reads and writes nothing. A missing read right (`token-refused`,
+`repository-not-found`) or a linked file (`iac-file-link`) then fails in the dry run, as it would for real. It does
+**not** test the write rights nor a repository rule on branch names or commit messages: those show at the first real
+send. With only `gcpApiAllowlist.shadowMode` on and gcp-core's switch off, the plugin asks gcp-core nothing (the same
+call would write), so none of this is tested, and the backend says so at start.
 
 ## Phase 5. Wire
 

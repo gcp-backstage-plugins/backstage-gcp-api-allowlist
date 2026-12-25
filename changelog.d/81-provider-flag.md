@@ -9,5 +9,4 @@
 
 - Shared foundation `gcp-core` moved to commit `dd90eec`: use it on every gcp-core line.
 - Check the Git provider's token before switching shadow mode off: planning a change needs GitLab `read_api`, or GitHub
-  **Contents: read** and **Metadata: read**, and shadow mode does not test it (`HOW_TO_INTEGRATE.md` › Token rights of
-  the Git provider).
+  **Contents: read** and **Metadata: read** (`HOW_TO_INTEGRATE.md` › Token rights of the Git provider).
