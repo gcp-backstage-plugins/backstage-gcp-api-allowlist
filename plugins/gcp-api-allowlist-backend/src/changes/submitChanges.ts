@@ -175,6 +175,7 @@ export interface ChangeSubmitterSettings {
 /** Why a change is not asked to merge by itself, as the audit log keeps it. */
 export type AutoMergeRefusal =
   | 'custom-patcher'
+  | 'provider-unchecked'
   | 'environment-unknown'
   | 'environment-not-allowed'
   | 'shared-file'

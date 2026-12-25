@@ -4,6 +4,11 @@ import type { AutoMergeStatus } from '@gcp-backstage/backstage-plugin-gcp-api-al
 export interface AutoMergeScope {
   /** Only the files of the built-in patchers are known well enough to be merged unread. */
   builtInPatcher: boolean;
+  /**
+   * `GcpCoreService.gitops.honoursExpectedVersions`: gcp-core asks no auto-merge of a provider that does not, so
+   * none is announced, nor named in the description.
+   */
+  checkedProvider: () => boolean;
   /** `gcpCore.gitops.autoMerge.environments`. */
   environments: readonly string[];
   /** See `hasOwnFile`. */
@@ -17,6 +22,7 @@ export function scopeRefusal(
   environment: string | undefined,
 ) {
   if (!scope.builtInPatcher) return 'custom-patcher';
+  if (!scope.checkedProvider()) return 'provider-unchecked';
   if (!environment) return 'environment-unknown';
   if (!scope.ownFile(projectId)) return 'shared-file';
   if (!scope.environments.includes(environment))

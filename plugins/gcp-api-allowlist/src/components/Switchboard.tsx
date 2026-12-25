@@ -184,7 +184,11 @@ function Control(props: {
 function PendingChip(props: { row: MergedApiRow }) {
   if (!props.row.pendingStatus) return null;
   return (
-    <StatusChip status="amber" label={statusLabel(props.row.pendingStatus)} />
+    <StatusChip
+      status="amber"
+      label={statusLabel(props.row.pendingStatus)}
+      wrap
+    />
   );
 }
 
@@ -247,13 +251,7 @@ const COLUMNS = [
   { name: 'Request', width: '16%' },
   { name: 'Action', width: '27%' },
 ];
-const TABLE_STYLE = { tableLayout: 'fixed', minWidth: '38rem' } as const;
-
-/**
- * The suite's status chip never wraps and takes no style: in these narrow columns it would spill over its neighbour.
- */
-const WRAPPING_CHIPS = 'gcp-allowlist-wrapping-chips';
-const WRAPPING_CHIPS_CSS = `.${WRAPPING_CHIPS} [role='status'] { white-space: normal !important; height: auto !important; max-width: 100%; }`;
+const TABLE_STYLE = { tableLayout: 'fixed', minWidth: '42rem' } as const;
 
 /**
  * The categorized switchboard (spec §4.2 item 2): a switch for `allowed`, "Request exception" for `restricted`,
@@ -290,8 +288,7 @@ export function Switchboard(props: {
     props.warnings.filter(w => w.service === service);
 
   return (
-    <Flex direction="column" gap="3" className={WRAPPING_CHIPS}>
-      <style>{WRAPPING_CHIPS_CSS}</style>
+    <Flex direction="column" gap="3">
       <Flex gap="3" align="end" style={{ flexWrap: 'wrap' }}>
         <SearchField
           label="Search"
@@ -407,6 +404,7 @@ export function Switchboard(props: {
                         {row.tier === 'uncataloged' ? (
                           <StatusChip
                             status="red"
+                            wrap
                             label={statusLabel('UNCATALOGED_DRIFT')}
                           />
                         ) : (

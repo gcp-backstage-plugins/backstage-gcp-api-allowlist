@@ -138,6 +138,19 @@ folder or projects of Phase 1. The only Google permission is `serviceusage.servi
 ([docs/iam-permissions.md](docs/iam-permissions.md)). Stop and ask who applies it; never grant it yourself with a
 personal account.
 
+### Token rights of the Git provider
+
+The token of gcp-core's GitOps provider (`gcpCore.gitops`) needs more than reading files, **in shadow mode already**:
+planning a change reads the head of the target branch, the files and the listing of their directories.
+
+- **GitLab**: the scope `read_api`; `read_repository` is not enough
+  ([access token scopes](https://docs.gitlab.com/security/tokens/access_token_scopes/)).
+- **GitHub**: the repository permissions **Contents: read** and **Metadata: read**
+  ([fine-grained tokens](https://docs.github.com/en/rest/authentication/permissions-required-for-fine-grained-personal-access-tokens)).
+
+Without it a send fails instead of showing the dry run. To open change requests (shadow mode off): GitLab `api`;
+GitHub **Contents** and **Pull requests**: write. Same list in gcp-core's `HOW_TO_INTEGRATE.md`.
+
 ## Phase 5. Wire
 
 Add the packages to the backend and the app (`templates/backend-wiring.ts`, `templates/frontend-wiring.tsx`), then
@@ -344,8 +357,8 @@ provider's own rules are met: **it may then be merged and applied without anybod
 
 The request is opened on the file the plugin read and decided on: gcp-core is given its version, and writes nothing if
 the file moved since (the user sends again). A GitOps provider of your own must give that `version` and honour
-`expectedVersions` and declare it (`honoursExpectedVersions: true`, else gcp-core never asks it to merge, which the
-review cannot know and may still announce), and answer a branch that already exists with `CONFLICT` and
+`expectedVersions` and declare it (`honoursExpectedVersions: true`; else gcp-core never asks it to merge, so nothing
+is announced, the description of the request says nothing of it and the backend warns at start), and answer a branch that already exists with `CONFLICT` and
 `details.reason: 'branch_exists'` (the only answer on which the plugin tries another branch name); a file without a
 version is never merged by itself. Once the request is open, the Git provider merges it with what was merged since:
 see gcp-core's `HOW_TO_INTEGRATE.md` (What a later merge does) for what each provider then tests.
@@ -434,6 +447,7 @@ person:
 - no other change request of this project is open on the provider;
 - the patcher accepts the file: what it refuses (a service listed twice with a comment on both lines, for instance)
   stays refused, and nothing is sent;
+- the GitOps provider says it honours `expectedVersions` (the built-in ones do);
 - shadow mode is off (in shadow mode nothing is asked).
 
 The environment check is this plugin's word: gcp-core does not compare it with the files. With or without auto-merge,

@@ -127,6 +127,7 @@ async function start(
     /** `gitops.patcher` names one added by a backend module: the tfvars one under another id. */
     customPatcher?: boolean;
     wrap?: (standIn: GcpGitOpsProvider) => GcpGitOpsProvider;
+    logger?: ReturnType<typeof mockServices.logger.mock>;
   } = {},
 ) {
   const { knex, drop } = await createTestDatabase();
@@ -279,6 +280,7 @@ async function start(
             }),
           ]
         : []),
+      ...(options.logger ? [options.logger.factory] : []),
       mockServices.database.factory({ knex }),
       mockServices.permissions.factory({ result: AuthorizeResult.ALLOW }),
       mockServices.httpAuth.factory({
@@ -457,6 +459,24 @@ describeWithPostgres('auto-merge of allowed-tier change requests (#34)', () => {
       reason,
     });
   };
+
+  // gcp-core never asks the forge for a provider of the adopter that does not say it honours `expectedVersions`.
+  it('neither announces nor asks it for a provider that does not honour expectedVersions', async () => {
+    const logger = mockServices.logger.mock();
+    logger.child.mockReturnValue(logger);
+    const a = await started({
+      logger,
+      wrap: ({ honoursExpectedVersions: _, ...provider }) => provider,
+    });
+    expect((await a.apis()).body.autoMerge).toEqual({ possible: false });
+    expect((await a.preview(['alpha'])).body.autoMerge).toEqual({
+      mayMerge: false,
+    });
+    await notAsked(a, await a.send(['alpha']), 'provider-unchecked');
+    expect(logger.warn).toHaveBeenCalledWith(
+      expect.stringContaining('does not say it honours expectedVersions'),
+    );
+  });
 
   it('does not ask when an API pulls in a restricted dependency', async () => {
     const a = await started();
