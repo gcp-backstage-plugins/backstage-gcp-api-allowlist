@@ -938,7 +938,7 @@ ${[...on, ...off]
     ['a taken branch', 'CONFLICT', 'branch_exists'],
     ['a moved file', 'CONFLICT', 'file_moved'],
   ] as const)(
-    'stops at once and says which branch to look at when gcp-core left one, after %s',
+    'stops at once and says where to look when gcp-core left a branch, after %s',
     async (_name, code, reason) => {
       const tried: string[] = [];
       const leaving: GcpGitOpsProvider = {
@@ -962,9 +962,12 @@ ${[...on, ...off]
       expect(tried).toHaveLength(1);
       expect(error.details).toEqual({
         reason: 'branch-left',
-        branch: tried[0],
+        branchPrefix: 'backstage/api-allowlist',
+        projectId: PROJECT_A,
       });
-      expect(error.message).toContain(tried[0]);
+      expect(error.message).toContain(
+        `under the prefix backstage/api-allowlist (gitops.branchPrefix) for project ${PROJECT_A}`,
+      );
       expect(error.message).toContain('maybe its change request');
       expect(error.message).not.toContain('s3cret');
       expect(changes.rows.map(r => [r.status, r.branch])).toEqual([

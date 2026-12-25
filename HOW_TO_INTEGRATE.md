@@ -455,8 +455,10 @@ and the project) is applied with it.
 - **A change merged while the request is being prepared**: nothing is opened (`file-changed`).
 - **A change merged after the request is opened** (by a request this plugin did not open, say): the provider merges both
   or reports a conflict, which stops the merge. Two clean changes can still be wrong together: test the merged result.
-- **The Git provider fails and leaves a branch** (`branch-left`): nothing is tried again. The message names the
-  branch: look at it, and at its change request if there is one (the plugin keeps no link to it), before sending again.
+- **The Git provider fails and leaves a branch** (`branch-left`): nothing is tried again. The message gives the
+  `gitops.branchPrefix` and the project, not the branch name (the error filter of gcp-core would replace it): on the
+  provider, look at the branches `<prefix>/<project id>/…`, and at their change requests if there are any (the plugin
+  keeps no link to them), before sending again. Sending again first may open a second request for the same APIs.
 - **A request whose record could not be saved** (`not-recorded`) may still merge; the plugin does not know it is open.
 
 ### Try it, and switch it off

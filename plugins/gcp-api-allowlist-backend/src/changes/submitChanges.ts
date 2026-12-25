@@ -17,6 +17,7 @@ import {
 import {
   AuditEntry,
   GcpCoreError,
+  redactText,
   safeErrorSummary,
 } from '@gcp-backstage/backstage-plugin-gcp-core-common';
 import {
@@ -94,12 +95,25 @@ export function sanitizeProviderError(
   return new GcpCoreError(code, 'the GitOps provider failed', { reason });
 }
 
-/** The provider failed and a branch stays behind, maybe with its change request: a person has to look. */
-function branchLeft(error: unknown, branch: string): GcpCoreError {
+/**
+ * The provider failed and a branch stays behind, maybe with its change request: a person has to look. The answer
+ * cannot name the branch: gcp-core's error filter replaces a run of 32 characters or more, which `<prefix>/<project
+ * id>/<hash>` is, with `<redacted>`. It tells the prefix and the project apart instead; the request row keeps the name.
+ */
+function branchLeft(
+  error: unknown,
+  branchPrefix: string,
+  projectId: string,
+): GcpCoreError {
+  // A long prefix is such a run too: its segments are then told apart.
+  const prefix =
+    redactText(branchPrefix) === branchPrefix
+      ? branchPrefix
+      : branchPrefix.split('/').join(' / ');
   return new GcpCoreError(
     sanitizeProviderError(error, 'branch-left').code,
-    `the GitOps provider failed and left the branch ${branch}: it, and maybe its change request, needs a look before sending again`,
-    { reason: 'branch-left', branch },
+    `the GitOps provider failed and left a branch: look for it, and maybe its change request, under the prefix ${prefix} (gitops.branchPrefix) for project ${projectId} before sending again`,
+    { reason: 'branch-left', branchPrefix: prefix, projectId },
   );
 }
 
@@ -422,6 +436,7 @@ export function createChangeSubmitter(options: {
    * error other than an existing branch, and the last existing branch, end the submission.
    */
   const openOnFreeBranch = async (
+    projectId: string,
     firstAttempt: number,
     input: (attempt: number) => OpenInput,
   ) => {
@@ -435,7 +450,7 @@ export function createChangeSubmitter(options: {
         )?.details;
         // gcp-core could not undo what it wrote: never another attempt. Its text is not repeated; the branch is ours.
         if (details?.branchLeft !== undefined) {
-          throw branchLeft(error, request.branch);
+          throw branchLeft(error, settings.branchPrefix, projectId);
         }
         // Nothing was written: gcp-core found the file moved since it was read (`file_moved`), or ours, thrown while
         // gcp-core planned the change.
@@ -916,7 +931,7 @@ export function createChangeSubmitter(options: {
         },
         // The provider's error text never reaches shadowWrite's audit entry or the client.
         write: () =>
-          openOnFreeBranch(firstAttempt, attempt => {
+          openOnFreeBranch(projectId, firstAttempt, attempt => {
             branch = branchFor(attempt);
             return {
               repository: settings.repository,

@@ -202,6 +202,16 @@ class Job(unittest.TestCase):
                 self.setUp()
                 self.assert_line_refused(self.run_jobs(*self.request(BASE.replace("[\n", f"[\n{added}\n"))))
 
+    def test_accepts_a_yaml_item_added_before_a_comment_deeper_than_the_list(self):
+        before = "apis:\n  - b.googleapis.com\n      # about what follows\n      # and more\nother: 1\n"
+        after = before.replace("  - b.", "  - b.googleapis.com\n  - z.", 1)
+        self.assert_accepted(self.change(before, after, "apis.yaml"))
+
+    def test_refuses_a_yaml_item_that_swallows_the_line_after_a_comment(self):
+        before = "apis:\n      # note\n      a.googleapis.com\n"
+        after = "apis:\n  - z.googleapis.com\n      # note\n      a.googleapis.com\n"
+        self.assert_line_refused(self.change(before, after, "apis.yaml"))
+
     def test_refuses_a_yaml_item_that_swallows_the_next_one(self):
         # A less indented item turns the deeper one after it into the rest of its own text.
         before = "apis:\n  - a.googleapis.com\n"
