@@ -7,8 +7,10 @@ import {
   diffToggleBatch,
   MAX_REASON_LENGTH,
   MergedApiRow,
+  RepositoryCheck,
 } from '@gcp-backstage/backstage-plugin-gcp-api-allowlist-common';
 import { gcpApiAllowlistApiRef } from '../api/AllowlistClient';
+import { repositoryCheckText } from './repositoryCheckText';
 import { Dialog, ErrorPanel } from './shared';
 import { StagedToggles, warningText } from './Switchboard';
 
@@ -76,6 +78,7 @@ export function BatchReviewDialog(props: {
   const [error, setError] = useState<unknown>();
   // The server's answer on the state of now, asked again after a sending that failed. `null`: nothing to say.
   const [announced, setAnnounced] = useState<boolean | null>();
+  const [check, setCheck] = useState<RepositoryCheck>();
   const [attempt, setAttempt] = useState(0);
   const asked = Boolean(props.autoMerge && diff.ok);
   const { projectId } = props;
@@ -83,8 +86,13 @@ export function BatchReviewDialog(props: {
     if (!asked) return undefined;
     let live = true;
     setAnnounced(undefined);
+    setCheck(undefined);
     api.previewChanges(projectId, { toggles }).then(
-      preview => live && setAnnounced(preview.autoMerge?.mayMerge ?? null),
+      preview => {
+        if (!live) return;
+        setAnnounced(preview.autoMerge?.mayMerge ?? null);
+        setCheck(preview.repositoryCheck);
+      },
       // Not known: a review is announced, and the change is sent as one that waits for it.
       () => live && setAnnounced(false),
     );
@@ -156,6 +164,7 @@ export function BatchReviewDialog(props: {
               : 'This change does not merge by itself: it waits for a review.'}
           </Text>
         )}
+        {asked && check && <Text as="p">{repositoryCheckText(check)}</Text>}
         <NamedList name="To enable" items={diff.apisToEnable} />
         <NamedList name="To disable" items={diff.apisToDisable} />
         <NamedList

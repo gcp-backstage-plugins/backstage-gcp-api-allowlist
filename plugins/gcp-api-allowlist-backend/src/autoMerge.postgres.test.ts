@@ -21,6 +21,8 @@ import {
 } from '@gcp-backstage/backstage-plugin-gcp-core-common';
 import {
   createGcpCoreService,
+  createGithubGitOpsProvider,
+  GcpCoreService,
   createSimulatedGitOpsProvider,
   createSimulatedServiceUsageClient,
   GcpGitOpsProvider,
@@ -128,6 +130,8 @@ async function start(
     customPatcher?: boolean;
     wrap?: (standIn: GcpGitOpsProvider) => GcpGitOpsProvider;
     logger?: ReturnType<typeof mockServices.logger.mock>;
+    /** An adopter's own composition of the gcp-core service. */
+    compose?: (service: GcpCoreService) => GcpCoreService;
   } = {},
 ) {
   const { knex, drop } = await createTestDatabase();
@@ -233,8 +237,8 @@ async function start(
     service: gcpCoreServiceRef,
     deps: {},
     createRootContext: () => undefined,
-    factory: () =>
-      createGcpCoreService({
+    factory: () => {
+      const service = createGcpCoreService({
         config,
         logger: mockServices.logger.mock(),
         overrides: {
@@ -251,7 +255,9 @@ async function start(
             }),
           },
         },
-      }),
+      });
+      return options.compose ? options.compose(service) : service;
+    },
   });
   const backend = await startTestBackend({
     features: [
@@ -479,7 +485,7 @@ describeWithPostgres('auto-merge of allowed-tier change requests (#34)', () => {
   });
 
   // As gcp-core's GitHub provider refuses a linked file, after the plugin read it through the link.
-  it('says that the file is a link, in the answer, the log and the audit, and no longer announces a merge', async () => {
+  it('says that the file is a link, in the answer, the log and the audit', async () => {
     const logger = mockServices.logger.mock();
     logger.child.mockReturnValue(logger);
     const a = await started({ logger });
@@ -504,14 +510,6 @@ describeWithPostgres('auto-merge of allowed-tier change requests (#34)', () => {
       outcome: 'failed',
       reason: 'iac-file-link',
       message: expect.stringContaining('name the file it points to'),
-    });
-    expect((await a.preview(['alpha'])).body.autoMerge).toEqual({
-      mayMerge: false,
-    });
-    // The file changed, as when the link is replaced: it is tried, and announced, again.
-    a.forge.content = `# replaced\n${a.forge.content}`;
-    expect((await a.preview(['alpha'])).body.autoMerge).toEqual({
-      mayMerge: true,
     });
   });
 
@@ -927,5 +925,236 @@ describeWithPostgres('auto-merge of allowed-tier change requests (#34)', () => {
     expect(res.body.request).toMatchObject({ shadow: true });
     expect(res.body.request.autoMerge).toBeUndefined();
     expect(a.forge.opened).toEqual([]);
+  });
+});
+
+/** gcp-core's own GitHub provider, the forge faked at the HTTP level: what it reads, and whether it writes. */
+function github(
+  options: {
+    link?: 'file' | 'directory';
+    refused?: boolean;
+    hangs?: boolean;
+  } = {},
+) {
+  const calls: string[] = [];
+  const tree = (name: string, mode: string, sha: string) => ({
+    tree: [{ path: name, mode, sha }],
+  });
+  const trees: Record<string, unknown> = {
+    t0: tree('projects', '040000', 't1'),
+    t1: tree('env-a', options.link === 'directory' ? '120000' : '040000', 't2'),
+    t2: tree('proj-a', '040000', 't3'),
+    t3: tree(
+      'apis.auto.tfvars',
+      options.link === 'file' ? '120000' : '100644',
+      'b1',
+    ),
+  };
+  const provider = createGithubGitOpsProvider({
+    apiBaseUrl: 'https://api.github.example.com',
+    token: 'test-token',
+    shadowMode: false,
+    fetch: async (url, init) => {
+      const { pathname } = new URL(url);
+      const route = decodeURIComponent(pathname).replace(
+        '/repos/infra/gcp',
+        '',
+      );
+      calls.push(`${init.method} ${route}`);
+      let status = 200;
+      let json: unknown = {};
+      if (route.startsWith('/contents/')) {
+        json = {
+          type: 'file',
+          encoding: 'base64',
+          content: Buffer.from(CONTENT).toString('base64'),
+          sha: 'b1',
+        };
+      } else if (route === '/commits') json = [{ sha: 'c0' }];
+      else if (route === '/git/ref/heads/main') {
+        if (options.hangs) await new Promise(() => {});
+        status = options.refused ? 403 : 200;
+        json = { object: { sha: 'base' } };
+      } else if (route === '/git/commits/base') json = { tree: { sha: 't0' } };
+      else if (route.startsWith('/git/trees/')) {
+        json = trees[route.slice('/git/trees/'.length)];
+      } else if (route.startsWith('/git/matching-refs/')) json = [];
+      else status = 404;
+      return {
+        status,
+        ok: status < 300,
+        text: async () => JSON.stringify(json),
+      };
+    },
+  });
+  // In shadow mode, and for an announcement, this method is never to be called.
+  const open = jest.fn(async () => {
+    throw new Error('openChangeRequest called');
+  });
+  Object.assign(provider, { openChangeRequest: open });
+  return { provider, calls, open };
+}
+
+describeWithPostgres('the repository check of gcp-core (#91)', () => {
+  let app: Awaited<ReturnType<typeof start>> | undefined;
+  afterEach(async () => {
+    await app?.close();
+    app = undefined;
+  });
+  const writes = (calls: string[]) => calls.filter(c => !c.startsWith('GET '));
+  const logger = () => {
+    const mock = mockServices.logger.mock();
+    mock.child.mockReturnValue(mock);
+    return mock;
+  };
+
+  it.each([
+    ['gcp-core is in shadow mode', { coreShadow: true }],
+    ['only the plugin is', { plugin: { shadowMode: true } }],
+    ['both are', { coreShadow: true, plugin: { shadowMode: true } }],
+  ])(
+    'plans the dry run from reads alone when %s, and says what it could not check',
+    async (_name, shadow) => {
+      const forge = github();
+      app = await start({ ...shadow, wrap: () => forge.provider });
+      const res = await app.send(['alpha']);
+      expect(res.status).toBe(201);
+      expect(res.body.request).toMatchObject({
+        status: 'REJECTED',
+        shadow: true,
+      });
+      expect(res.body.repositoryCheck).toEqual({
+        checked: true,
+        notChecked: ['write_access', 'repository_rules'],
+      });
+      expect(
+        (await app.audit('gcp-api-allowlist.change.open')).at(-1)!.details,
+      ).toMatchObject({
+        outcome: 'shadow_skip',
+        repositoryCheck: { checked: true },
+      });
+      // Read only by the check, not by the plugin's own reading of the file.
+      expect(forge.calls).toContain('GET /git/trees/t3');
+      expect(writes(forge.calls)).toEqual([]);
+      expect(forge.open).not.toHaveBeenCalled();
+    },
+  );
+
+  it('never calls openChangeRequest on a provider an adopter put into the service itself', async () => {
+    const forge = github();
+    app = await start({
+      coreShadow: true,
+      compose: service => ({ ...service, gitops: forge.provider }),
+    });
+    expect((await app.send(['alpha'])).status).toBe(201);
+    expect(forge.open).not.toHaveBeenCalled();
+    expect(writes(forge.calls)).toEqual([]);
+  });
+
+  it.each([
+    [
+      'a linked file',
+      { link: 'file' as const },
+      409,
+      'iac-file-link',
+      'name the file it points to',
+    ],
+    [
+      'a linked directory',
+      { link: 'directory' as const },
+      409,
+      'iac-file-link',
+      'under a linked directory (projects/env-a)',
+    ],
+    [
+      'a refused token',
+      { refused: true },
+      502,
+      'token-refused',
+      'lacks a right',
+    ],
+  ])(
+    'tells %s in the dry run, in the answer, the log and the audit',
+    async (_name, options, status, reason, words) => {
+      const forge = github(options);
+      const log = logger();
+      app = await start({
+        coreShadow: true,
+        wrap: () => forge.provider,
+        logger: log,
+      });
+
+      const res = await app.send(['alpha']);
+
+      expect(res.status).toBe(status);
+      expect(res.body.error.message).toContain(words);
+      expect(res.body.error.details).toEqual({ reason });
+      expect(log.warn).toHaveBeenCalledWith(expect.stringContaining(words));
+      const failed = await app.audit('gcp-api-allowlist.change.failed');
+      expect(failed.at(-1)!.details).toMatchObject({
+        reason,
+        message: expect.stringContaining(words),
+      });
+      expect(
+        (await app.knex('api_change_requests').select('status')).map(
+          r => r.status,
+        ),
+      ).toEqual(['FAILED']);
+      expect(writes(forge.calls)).toEqual([]);
+      expect(forge.open).not.toHaveBeenCalled();
+    },
+  );
+
+  it('says the repository was not checked for a provider with no read-only preview', async () => {
+    app = await start({ coreShadow: true });
+    const res = await app.send(['alpha']);
+    expect(res.status).toBe(201);
+    expect(res.body.repositoryCheck).toEqual({
+      checked: false,
+      notChecked: [],
+    });
+    expect(app.forge.attempts).toBe(0);
+  });
+
+  it('announces no merge for a file that cannot be written, and says why, before anything is sent', async () => {
+    const forge = github({ link: 'file' });
+    app = await start({ wrap: () => forge.provider });
+    const res = await app.preview(['alpha']);
+    expect(res.body).toEqual({
+      autoMerge: { mayMerge: false },
+      repositoryCheck: {
+        checked: true,
+        notChecked: ['write_access', 'repository_rules'],
+        refusal: expect.stringContaining('name the file it points to'),
+      },
+    });
+    expect(forge.open).not.toHaveBeenCalled();
+    expect(writes(forge.calls)).toEqual([]);
+  });
+  // Not an answer about the change: nothing says it would be refused.
+  it('says the repository could not be checked when the forge does not answer the preview', async () => {
+    app = await start({
+      wrap: provider => ({
+        ...provider,
+        previewChangeRequest: async () => ({
+          status: 'refused',
+          files: [],
+          notChecked: ['write_access', 'repository_rules'],
+          refusal: {
+            reason: 'unavailable',
+            code: 'UPSTREAM_UNAVAILABLE',
+            message: 'x',
+          },
+        }),
+      }),
+    });
+    expect((await app.preview(['alpha'])).body).toEqual({
+      autoMerge: { mayMerge: false },
+      repositoryCheck: {
+        checked: false,
+        notChecked: ['write_access', 'repository_rules'],
+        refusal: expect.stringContaining('try again later'),
+      },
+    });
   });
 });

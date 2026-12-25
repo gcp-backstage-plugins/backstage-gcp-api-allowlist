@@ -43,6 +43,26 @@ export type ChangeBatchRequest = z.infer<typeof changeBatchRequestSchema>;
  */
 export interface ChangePreviewResponse {
   autoMerge?: { mayMerge: boolean };
+  /** With `autoMerge`: what reading the Git repository said of the change. */
+  repositoryCheck?: RepositoryCheck;
+}
+
+/**
+ * What the read-only check of the Git repository said of a change (gcp-core `previewChangeRequest`). It tests the
+ * right to read, the target file, symbolic links and the branch name.
+ *
+ * @public
+ */
+export interface RepositoryCheck {
+  /**
+   * `false`: the repository was not checked. The GitOps provider offers no read-only preview, or, with a `refusal`, the
+   * Git provider did not answer.
+   */
+  checked: boolean;
+  /** What no read can tell, as gcp-core names it: `write_access`, `repository_rules`. */
+  notChecked: string[];
+  /** Why the change would be refused, or why nothing could be read. */
+  refusal?: string;
 }
 
 /**
@@ -210,6 +230,8 @@ export type ProjectApisResponse =
 export interface ChangeSubmitResponse {
   request: ChangeRequestView;
   diff: ToggleBatchDiff;
+  /** In shadow mode: what the dry run could check in the Git repository. */
+  repositoryCheck?: RepositoryCheck;
 }
 
 /** `POST /v1/projects/:projectId/exceptions`. @public */

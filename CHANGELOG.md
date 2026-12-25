@@ -20,7 +20,8 @@ the date they reached `master` (UTC). Pending entries are in [changelog.d/](chan
 - With a GitOps provider of your own that does not declare `honoursExpectedVersions`, auto-merge is no longer
   announced nor named in the change request; the backend warns at start (#89).
 - A refusal of the Git provider says what to look at (a linked file, the token's rights, a repository rule), in the
-  answer, the log and the audit (#89).
+  answer, the log and the audit. For API clients: a linked file answers `409`, and `details.reason` has new values, such
+  as `iac-file-link` and `token-refused` (#89).
 - Shared foundation `gcp-core` moved to commit `dd90eec`: its built-in providers never write through a symbolic link
   (#89).
 
@@ -40,9 +41,9 @@ the date they reached `master` (UTC). Pending entries are in [changelog.d/](chan
 - Check the Git provider's token before you switch shadow mode off: planning a change needs GitLab `read_api`, or
   GitHub **Contents: read** and **Metadata: read**
   ([Token rights of the Git provider](HOW_TO_INTEGRATE.md#token-rights-of-the-git-provider)) (#89).
-- Shadow mode does not test today the token, nor the target file, nor a rule on commit messages: a dry run stops before
-  the provider plans or writes. Check them by hand: the file is not a link, and the rules allow the
-  `Gcp-Core-Request: <id>` line (#89).
+- Shadow mode reads the target file, so it tests the right to do that and not the other rights of the token, nor a link,
+  nor a rule on commit messages: a dry run stops before the provider plans or writes. Check them by hand: the file is
+  not a link, and the rules allow the `Gcp-Core-Request: <id>` line (#89).
 - Move the plugins of the suite you installed together: they pin gcp-core `dd90eec`, on every `gcp-core` line (#89). `gcp-core-backend` too.
 
 ## 2026-12-24

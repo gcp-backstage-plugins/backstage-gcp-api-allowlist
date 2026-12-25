@@ -50,6 +50,7 @@ function setup(
   options: {
     variableName?: string;
     shadowMode?: boolean;
+    forgeDeadlineMs?: number;
     gitops?: GcpGitOpsProvider;
     itsm?: GcpItsmHook;
     environment?: string | null;
@@ -131,6 +132,9 @@ function setup(
       branchPrefix: 'backstage/api-allowlist',
       shadowMode: options.shadowMode ?? false,
       recordInItsm: true,
+      ...(options.forgeDeadlineMs
+        ? { forgeDeadlineMs: options.forgeDeadlineMs }
+        : {}),
       ...(options.projectFiles
         ? { projectFiles: new Map(Object.entries(options.projectFiles)) }
         : {}),
@@ -149,6 +153,36 @@ const ENABLE_ALLOWED = {
   toggles: [{ service: 'allowed.googleapis.com', enable: true }],
   reason: 'needed for a feature',
 };
+
+describe('createChangeSubmitter when the forge does not answer', () => {
+  // The dry run holds the lock of the project: it cannot wait for as long as the forge takes.
+  it.each(['readFileVersion', 'previewChangeRequest'])(
+    'ends the dry run in bounded time when %s hangs',
+    async method => {
+      const simulated = createSimulatedGitOpsProvider({
+        files: { [REPO]: { [FILE]: TFVARS } },
+      });
+      const gitops = { ...simulated, [method]: () => new Promise(() => {}) };
+      const { submitter, changes } = setup({
+        gitops,
+        shadowMode: true,
+        forgeDeadlineMs: 20,
+      });
+
+      const error = await submitter
+        .submit(USER, PROJECT_A, ENABLE_ALLOWED, { mayToggle: true })
+        .catch(e => e);
+
+      expect(error).toMatchObject({
+        code: 'UPSTREAM_UNAVAILABLE',
+        details: { reason: 'forge-unavailable' },
+      });
+      expect(error.message).toContain('try again later');
+      expect(changes.rows.map(r => r.status)).toEqual(['FAILED']);
+    },
+    2000,
+  );
+});
 
 describe('createChangeSubmitter with gitops.projectFiles', () => {
   const submit = (context: ReturnType<typeof setup>) =>
