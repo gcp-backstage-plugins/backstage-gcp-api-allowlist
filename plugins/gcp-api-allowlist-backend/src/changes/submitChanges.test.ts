@@ -184,6 +184,67 @@ describe('createChangeSubmitter when the forge does not answer', () => {
   );
 });
 
+describe('createChangeSubmitter and the check of the repository', () => {
+  const after = <T>(ms: number, value: T) =>
+    new Promise<T>(resolve => setTimeout(resolve, ms, value));
+  const taken = {
+    status: 'refused' as const,
+    files: [],
+    notChecked: [],
+    refusal: {
+      reason: 'branch_exists' as const,
+      code: 'CONFLICT' as const,
+      message: 'x',
+    },
+  };
+
+  // One limit for the whole check: the project is locked while it runs.
+  it('gives all the reads of a dry run one limit, not one each', async () => {
+    const simulated = createSimulatedGitOpsProvider({
+      files: { [REPO]: { [FILE]: TFVARS } },
+    });
+    const previewChangeRequest = jest.fn(() => after(60, taken));
+    const { submitter } = setup({
+      gitops: {
+        ...simulated,
+        readFileVersion: async (...a) =>
+          after(60, await simulated.readFileVersion(...a)),
+        previewChangeRequest,
+      },
+      shadowMode: true,
+      forgeDeadlineMs: 100,
+    });
+
+    const error = await submitter
+      .submit(USER, PROJECT_A, ENABLE_ALLOWED, { mayToggle: true })
+      .catch(e => e);
+
+    expect(error.details).toEqual({ reason: 'forge-unavailable' });
+    expect(previewChangeRequest).toHaveBeenCalledTimes(1);
+  });
+
+  // gcp-core plans with our mutation: it says itself that the file is no longer the one the plugin read.
+  it('says the file changed when the preview finds another one', async () => {
+    const simulated = createSimulatedGitOpsProvider({
+      files: { [REPO]: { [FILE]: TFVARS } },
+    });
+    const gitops = Object.assign(simulated, {
+      // Read without a version, as some providers give it: only the content tells.
+      readFileVersion: async () => ({
+        content: TFVARS.replace('locked', 'compute'),
+        commitSha: 'c0',
+      }),
+    });
+    const { submitter } = setup({ gitops, shadowMode: true });
+
+    const error = await submitter
+      .submit(USER, PROJECT_A, ENABLE_ALLOWED, { mayToggle: true })
+      .catch(e => e);
+
+    expect(error.details).toEqual({ reason: 'file-changed' });
+  });
+});
+
 describe('createChangeSubmitter with gitops.projectFiles', () => {
   const submit = (context: ReturnType<typeof setup>) =>
     context.submitter.submit(USER, PROJECT_A, ENABLE_ALLOWED, {

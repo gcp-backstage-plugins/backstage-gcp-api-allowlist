@@ -91,4 +91,22 @@ describe('the repository check', () => {
       await within(dialog).findByText(words, { exact: false }),
     ).toBeInTheDocument();
   });
+
+  // "Waits for a review" promises a request that a refused change never becomes.
+  it('does not say a change waits for a review when it would be refused', async () => {
+    const dialog = await review(
+      mockApi({
+        getProjectApis: jest.fn(async () => ({
+          ...apisResponse(),
+          autoMerge: { possible: true },
+        })),
+        previewChanges: jest.fn(async () => ({
+          autoMerge: { mayMerge: false },
+          repositoryCheck: { ...CHECKED, refusal: 'it is a link' },
+        })),
+      }),
+    );
+    await within(dialog).findByText(/would refuse this change/);
+    expect(within(dialog).queryByText(/waits for a review/)).toBeNull();
+  });
 });
