@@ -17,6 +17,8 @@ import {
 } from '@gcp-backstage/backstage-plugin-gcp-api-allowlist-node';
 import {
   GcpCoreError,
+  GitOpsRefusal,
+  GitOpsRefusalReason,
   ScopedGcpProject,
 } from '@gcp-backstage/backstage-plugin-gcp-core-common';
 import {
@@ -1157,4 +1159,110 @@ describeWithPostgres('the repository check of gcp-core (#91)', () => {
       },
     });
   });
+});
+
+type Preview = NonNullable<GcpGitOpsProvider['previewChangeRequest']>;
+const NOT_TESTED = ['write_access' as const, 'repository_rules' as const];
+const refusing = (
+  reason: GitOpsRefusalReason,
+  code: GitOpsRefusal['code'] = 'UPSTREAM_ERROR',
+): Preview => {
+  return async () => ({
+    status: 'refused',
+    files: [],
+    notChecked: NOT_TESTED,
+    refusal: { reason, code, message: 'provider text' },
+  });
+};
+
+describeWithPostgres('what counts as the repository checked (#94)', () => {
+  let app: Awaited<ReturnType<typeof start>> | undefined;
+  afterEach(async () => {
+    await app?.close();
+    app = undefined;
+  });
+
+  // The provider's behaviour, whether the repository answered for this change, and the status of the dry run.
+  it.each<[string, Preview | undefined, boolean, number]>([
+    [
+      'would write it',
+      async () => ({ status: 'ready', files: [], notChecked: NOT_TESTED }),
+      true,
+      201,
+    ],
+    [
+      'finds nothing to change',
+      async () => ({ status: 'no_change', files: [], notChecked: NOT_TESTED }),
+      true,
+      201,
+    ],
+    ['finds a link', refusing('symlink', 'INVALID_REQUEST'), true, 409],
+    ['refuses the token', refusing('forbidden', 'FORBIDDEN'), true, 502],
+    ['does not find it', refusing('not_found', 'NOT_FOUND'), true, 502],
+    [
+      'is unavailable',
+      refusing('unavailable', 'UPSTREAM_UNAVAILABLE'),
+      false,
+      503,
+    ],
+    [
+      'limits requests',
+      refusing('rate_limited', 'UPSTREAM_UNAVAILABLE'),
+      false,
+      503,
+    ],
+    ['answers with an error', refusing('upstream_error'), false, 502],
+    [
+      'is misconfigured',
+      refusing('misconfigured', 'CONFIG_INVALID'),
+      false,
+      502,
+    ],
+    [
+      'refuses before any read',
+      refusing('invalid_request', 'INVALID_REQUEST'),
+      false,
+      502,
+    ],
+    [
+      'fails in a way it cannot name',
+      refusing('unexpected', 'INTERNAL'),
+      false,
+      502,
+    ],
+    [
+      'throws',
+      async () => {
+        throw new Error('boom');
+      },
+      false,
+      502,
+    ],
+    ['has no preview', undefined, false, 201],
+  ])(
+    'says what was checked, in the announcement, the dry run and the audit, when the provider %s',
+    async (_name, previewChangeRequest, checked, status) => {
+      const wrap = (provider: GcpGitOpsProvider) => ({
+        ...provider,
+        ...(previewChangeRequest ? { previewChangeRequest } : {}),
+      });
+      app = await start({ wrap });
+      const announced = (await app.preview(['alpha'])).body;
+      expect(announced.repositoryCheck.checked).toBe(checked);
+      await app.close();
+
+      app = await start({ coreShadow: true, wrap });
+      const res = await app.send(['alpha']);
+      expect(res.status).toBe(status);
+      // A refused dry run answers an error, which carries no check.
+      expect(res.body.repositoryCheck?.checked).toBe(
+        status === 201 ? checked : undefined,
+      );
+      const action = status === 201 ? 'open' : 'failed';
+      expect(
+        (await app.audit(`gcp-api-allowlist.change.${action}`)).at(-1)!.details,
+      ).toMatchObject({ repositoryCheck: { checked } });
+    },
+    20_000,
+  );
 });

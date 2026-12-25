@@ -18,6 +18,7 @@ import {
 import {
   AuditEntry,
   GcpCoreError,
+  GitOpsRefusalReason,
   redactText,
   safeErrorSummary,
 } from '@gcp-backstage/backstage-plugin-gcp-core-common';
@@ -184,12 +185,33 @@ export interface ChangeSubmitterSettings {
   autoMerge?: AutoMergeScope;
   /** `gitops.projectFiles`: the file of the projects the path template does not name (see `resolveProjectFile`). */
   projectFiles?: ReadonlyMap<string, string>;
-  /** Longest wait for a read of the Git repository (default {@link FORGE_DEADLINE_MS}). */
+  /** Longest wait for all the reads of one check of the repository (default {@link FORGE_DEADLINE_MS}). */
   forgeDeadlineMs?: number;
 }
 
 /** A dry run holds the project's lock while the repository is read: never for as long as the forge takes. */
-export const FORGE_DEADLINE_MS = 20_000;
+export const FORGE_DEADLINE_MS = 30_000;
+
+/**
+ * The reasons a preview gives only once the repository answered about this change. The others (unavailable, too many
+ * requests, an error, a misconfiguration, a request refused before any read) say nothing about it.
+ */
+const ANSWERED: ReadonlySet<GitOpsRefusalReason> = new Set([
+  'symlink',
+  'linked_directory',
+  'not_a_file',
+  'file_too_large',
+  'unreadable',
+  'listing_truncated',
+  'listing_too_large',
+  'file_moved',
+  'branch_exists',
+  'conflict',
+  'mutation_failed',
+  'unauthorised',
+  'forbidden',
+  'not_found',
+]);
 
 /** A read of the forge that is given up after `ms`; what it then answers is ignored. */
 async function within<T>(ms: number, read: Promise<T>): Promise<T> {
@@ -518,8 +540,13 @@ export function createChangeSubmitter(options: {
     }
   };
 
-  const read = <T>(answer: Promise<T>) =>
-    within(settings.forgeDeadlineMs ?? FORGE_DEADLINE_MS, answer);
+  /** One limit for all the reads of one check, from now: each read gets what is left of it. */
+  const deadline = () => {
+    const end = Date.now() + (settings.forgeDeadlineMs ?? FORGE_DEADLINE_MS);
+    return <T>(answer: Promise<T>) =>
+      within(Math.max(0, end - Date.now()), answer);
+  };
+  type Read = ReturnType<typeof deadline>;
 
   /**
    * What gcp-core's read-only preview says of the request `openChangeRequest` would be given: it writes nothing,
@@ -527,6 +554,7 @@ export function createChangeSubmitter(options: {
    * repository unchecked: `openChangeRequest` is never asked instead. `error`: the refusal, told as a real one.
    */
   async function checkRepository(
+    read: Read,
     projectId: string,
     firstAttempt: number,
     input: (attempt: number) => OpenInput,
@@ -536,10 +564,14 @@ export function createChangeSubmitter(options: {
       return { check: { checked: false, notChecked: [] } };
     }
     let notChecked: string[] = [];
+    // Whether the repository answered for this change: `false` until it did, for the branch name asked last.
+    let checked = false;
     try {
       await openOnFreeBranch(projectId, firstAttempt, input, async request => {
+        checked = false;
         const answer = await read(gitops.previewChangeRequest!(request));
         notChecked = answer.notChecked;
+        checked = !answer.refusal || ANSWERED.has(answer.refusal.reason);
         if (!answer.refusal) return;
         const { code, message, reason, paths, cause } = answer.refusal;
         throw new GcpCoreError(code, message, {
@@ -548,16 +580,11 @@ export function createChangeSubmitter(options: {
           paths,
         });
       });
-      return { check: { checked: true, notChecked } };
+      return { check: { checked, notChecked } };
     } catch (error) {
       const refused = error as GcpCoreError;
       return {
-        // A forge that did not answer says nothing about the change: the repository was not checked.
-        check: {
-          checked: refused.code !== 'UPSTREAM_UNAVAILABLE',
-          notChecked,
-          refusal: refused.message,
-        },
+        check: { checked, notChecked, refusal: refused.message },
         error: refused,
       };
     }
@@ -655,6 +682,7 @@ export function createChangeSubmitter(options: {
    * forge, since the stored status is only as fresh as the last history read; before the file is read.
    */
   async function noOpenChange(open: readonly ChangeRequest[]) {
+    const read = deadline();
     for (const change of open.filter(c => c.status === 'MR_OPEN')) {
       if (!change.mrId) return false;
       try {
@@ -793,6 +821,7 @@ export function createChangeSubmitter(options: {
       const noneOpen = await noOpenChange(
         await options.changes.listOpen(projectId),
       );
+      const read = deadline();
       const file = await read(
         options.gitops.readFileVersion(
           settings.repository,
@@ -828,6 +857,7 @@ export function createChangeSubmitter(options: {
       );
       // A file that cannot be written is told before anything is sent: no merge is announced for it.
       const { check } = await checkRepository(
+        read,
         projectId,
         firstAttempt,
         attempt =>
@@ -992,6 +1022,7 @@ export function createChangeSubmitter(options: {
     let before: string;
     let baseCommitSha: string | undefined;
     let version: Awaited<ReturnType<GcpGitOpsProvider['readFileVersion']>>;
+    const read = deadline();
     try {
       version = await read(
         options.gitops.readFileVersion(
@@ -1112,6 +1143,7 @@ export function createChangeSubmitter(options: {
     let repositoryCheck: RepositoryCheck | undefined;
     if (settings.shadowMode) {
       const { check, error } = await checkRepository(
+        read,
         projectId,
         firstAttempt,
         openInput,
@@ -1121,7 +1153,14 @@ export function createChangeSubmitter(options: {
         options.logger.warn(
           `${GCP_API_ALLOWLIST_PLUGIN_ID}: the dry run of project ${projectId} was refused: ${error.message}`,
         );
-        return fail(error, reason, { file: path, message: error.message });
+        return fail(error, reason, {
+          file: path,
+          message: error.message,
+          repositoryCheck: {
+            checked: check.checked,
+            notChecked: check.notChecked,
+          },
+        });
       }
       repositoryCheck = check;
     }

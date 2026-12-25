@@ -101,6 +101,7 @@ export function BatchReviewDialog(props: {
     };
   }, [api, asked, projectId, toggles, attempt]);
   const checking = asked && announced === undefined;
+  const refused = Boolean(check?.checked && check.refusal);
 
   async function apply() {
     setBusy(true);
@@ -157,7 +158,8 @@ export function BatchReviewDialog(props: {
             Checking whether this change may merge by itself…
           </Text>
         )}
-        {asked && typeof announced === 'boolean' && (
+        {/* A change that would be refused neither merges nor waits for a review. */}
+        {asked && typeof announced === 'boolean' && !refused && (
           <Text as="p">
             {announced
               ? "This change may merge by itself once the Git provider's own rules are met, possibly without anybody reviewing it."
