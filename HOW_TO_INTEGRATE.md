@@ -57,6 +57,8 @@ service account, a permission, a repository or a ticket project. Never write a c
    - a mapped file that is missing or empty fails the change (`iac-file-missing`, `iac-file-empty`);
    - **name the file itself, never a symbolic link to it**, here or through `filePathTemplate`: the built-in providers
      of gcp-core change neither a link nor a file under a linked directory, and the change fails (`iac-file-link`).
+     Name the file it points to **only if no other project uses that file**: an entry makes the file the project's own,
+     which auto-merge trusts.
      Nothing tells it before the request is sent for real (the announcement may still say "may merge" the first time;
      on GitLab a link may read as a file that cannot be patched);
    - an entry whose project id matches no project has no effect: check the spelling of each id. The backend warns at
