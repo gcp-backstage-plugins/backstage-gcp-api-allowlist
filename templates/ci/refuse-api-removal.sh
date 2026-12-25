@@ -44,14 +44,16 @@ compare() {
   FILE=$1 awk -v yaml="$yaml" '
     function indent(s) { match(s, /^[ \t]*/); return RLENGTH }
     function refuse(why, line) { print ENVIRON["FILE"] ": " why ": " line }
-    function listed(i,   name, d) {
+    function listed(i,   name, d, k) {
       name = "[a-z0-9-]+([.][a-z0-9-]+)+"
       if (!yaml) return h[i] ~ ("^[ \t]*\"" name "\"$")
       if (h[i] !~ ("^[ \t]*- (" name "|\"" name "\"|\047" name "\047)$")) return 0
       # An item at another depth than its neighbours can join one of them into the text of another.
       d = indent(h[i])
       if (i > 1 && h[i - 1] ~ /^[ \t]*- / && indent(h[i - 1]) != d) return 0
-      return i == m || indent(h[i + 1]) <= d
+      # A comment ends a YAML scalar, so however deep it is, it is not what the item could run on into.
+      for (k = i + 1; k <= m && h[k] ~ /^[ \t]*#/; k++) {}
+      return k > m || indent(h[k]) <= d
     }
     FILENAME == ARGV[1] { b[++n] = $0; next }
     { h[++m] = $0 }
