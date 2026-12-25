@@ -41,15 +41,20 @@ an API whitelist or whitelisting tool; this project says allowlist. Status: **pr
 come from GitHub (nothing is on npm yet), pinned to this commit, the one recommended today:
 
 ```text
-c451d1e61ee4b50284bf1cb625c18736605cad5d
+d958bd79f397cf795fb1beb5f515340de5210191
 ```
 
 It is the `<sha>` of [Install from GitHub](HOW_TO_INTEGRATE.md#install-from-github); the whole playbook is
 [HOW_TO_INTEGRATE.md](HOW_TO_INTEGRATE.md). The plugin starts in **shadow mode**: it opens no change request until you switch it
 off.
 
+The suite plugins and gcp-core move together: GCA license manager, Looker core admin and API allowlist at their
+recommended commits pin gcp-core `dd90eec`, and an application holds one gcp-core.
+
 ## What's new
 
+- **2026-12-25**: a refusal of the Git provider says what to look at, and auto-merge is announced only when the provider
+  honours file versions; check your token before you leave shadow mode ([#89](https://github.com/gcp-backstage-plugins/backstage-gcp-api-allowlist/pull/89)).
 - **2026-12-25**: a change request that only adds `allowed` APIs can merge by itself, off by default
   ([#80](https://github.com/gcp-backstage-plugins/backstage-gcp-api-allowlist/pull/80), [#82](https://github.com/gcp-backstage-plugins/backstage-gcp-api-allowlist/pull/82)).
 - **2026-12-24**: stricter and wider `tfvars-list` edits, including a list inside an object

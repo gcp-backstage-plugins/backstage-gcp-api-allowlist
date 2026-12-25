@@ -17,6 +17,12 @@ the date they reached `master` (UTC). Pending entries are in [changelog.d/](chan
 - A `branch-left` error gives the branch prefix and the project; `details` is `{ reason, branchPrefix, projectId }`
   (#82).
 - Shared foundation `gcp-core` moved to commit `7f3f283` (#80).
+- With a GitOps provider of your own that does not declare `honoursExpectedVersions`, auto-merge is no longer
+  announced nor named in the change request; the backend warns at start (#89).
+- A refusal of the Git provider says what to look at (a linked file, the token's rights, a repository rule), in the
+  answer, the log and the audit (#89).
+- Shared foundation `gcp-core` moved to commit `dd90eec`: its built-in providers never write through a symbolic link
+  (#89).
 
 ### Fixed
 
@@ -31,6 +37,13 @@ the date they reached `master` (UTC). Pending entries are in [changelog.d/](chan
   environments listed in `gcpCore.gitops.autoMerge.environments`: read [Auto-merge](HOW_TO_INTEGRATE.md#auto-merge-optional) first (#80).
 - A GitOps provider of your own gives the file `version`, honours `expectedVersions` and declares it, else nothing is
   merged by itself; it answers an existing branch with `CONFLICT` and `details.reason: 'branch_exists'` (#80).
+- Check the Git provider's token before you switch shadow mode off: planning a change needs GitLab `read_api`, or
+  GitHub **Contents: read** and **Metadata: read**
+  ([Token rights of the Git provider](HOW_TO_INTEGRATE.md#token-rights-of-the-git-provider)) (#89).
+- Shadow mode does not test today the token, nor the target file, nor a rule on commit messages: a dry run stops before
+  the provider plans or writes. Check them by hand: the file is not a link, and the rules allow the
+  `Gcp-Core-Request: <id>` line (#89).
+- Move the plugins of the suite you installed together: they pin gcp-core `dd90eec`, on every `gcp-core` line (#89). `gcp-core-backend` too.
 
 ## 2026-12-24
 
