@@ -58,12 +58,17 @@ export function explainProviderError(error: unknown): GcpCoreError | undefined {
         name =>
           `the IaC file of this project is a link, or is under a linked directory${
             name ? ` (${name})` : ''
-          }: name the file it points to in gcpApiAllowlist.gitops.projectFiles; nothing was written`,
+          }: name the file it points to in gcpApiAllowlist.gitops.projectFiles, only if no other project uses that file (an entry makes it eligible for auto-merge)`,
         paths[0],
       ),
     );
   }
-  if (code === 'UPSTREAM_ERROR' && text.includes('truncated the listing')) {
+  // GitHub truncates the listing; GitLab's provider stops after 10000 entries.
+  if (
+    code === 'UPSTREAM_ERROR' &&
+    (text.includes('truncated the listing') ||
+      text.includes('more than 10000 entries'))
+  ) {
     return told(
       'CONFLICT',
       'iac-directory-too-large',
@@ -74,21 +79,21 @@ export function explainProviderError(error: unknown): GcpCoreError | undefined {
     return told(
       'CONFLICT',
       'iac-path-not-file',
-      'the path of the IaC file of this project is not a file (a directory, or a link to one): check gcpApiAllowlist.gitops.projectFiles and filePathTemplate',
+      'the path of the IaC file of this project is not a file (a directory or a link, for instance): check gcpApiAllowlist.gitops.projectFiles and filePathTemplate',
     );
   }
   if (code === 'FORBIDDEN') {
     return told(
       'UPSTREAM_ERROR',
       'token-refused',
-      'the Git provider refused gcp-core, which lacks a right on the repository: see the rights it needs in HOW_TO_INTEGRATE.md',
+      'the Git provider refused gcp-core: an expired, invalid or limited access token, or one that lacks a right (see the rights needed in HOW_TO_INTEGRATE.md)',
     );
   }
   if (code === 'NOT_FOUND') {
     return told(
       'UPSTREAM_ERROR',
       'repository-not-found',
-      'the Git provider does not find the repository or the target branch: check gcpApiAllowlist.gitops.targetRepoUrl, targetBranch and the rights of gcp-core',
+      'the Git provider answered not found: check first gcpApiAllowlist.gitops.targetRepoUrl and targetBranch, then the access of gcp-core to the repository',
     );
   }
   if (
@@ -98,14 +103,14 @@ export function explainProviderError(error: unknown): GcpCoreError | undefined {
     return told(
       'UPSTREAM_ERROR',
       'commit-refused',
-      'the Git provider refused the commit or its branch: a rule of the repository must allow branch names of this plugin and the Gcp-Core-Request line that ends every commit message',
+      'the Git provider refused the commit or its branch, often a rule of the repository: look first at rules on commit messages (each ends with a Gcp-Core-Request line), then on branch names',
     );
   }
   if (code === 'UPSTREAM_UNAVAILABLE') {
     return told(
       'UPSTREAM_UNAVAILABLE',
       'forge-unavailable',
-      'the Git provider did not answer; try again later',
+      'the Git provider is unavailable (no answer, an error on its side or too many requests); try again later',
     );
   }
   return undefined;

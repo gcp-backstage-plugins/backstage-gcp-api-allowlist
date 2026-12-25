@@ -4,6 +4,7 @@ import {
 } from '@gcp-backstage/backstage-plugin-gcp-core-common';
 import {
   createGithubGitOpsProvider,
+  createGitlabGitOpsProvider,
   replaceFileMutation,
 } from '@gcp-backstage/backstage-plugin-gcp-core-node';
 import { explainProviderError } from './providerErrors';
@@ -119,28 +120,35 @@ describe('explainProviderError', () => {
       { [`GET ${R}/git/ref/heads/main`]: [403, {}] },
       'UPSTREAM_ERROR',
       'token-refused',
-      'lacks a right',
+      'an expired, invalid or limited access token, or one that lacks a right',
+    ],
+    [
+      'the token is not accepted',
+      { [`GET ${R}/git/ref/heads/main`]: [401, {}] },
+      'UPSTREAM_ERROR',
+      'token-refused',
+      'an expired, invalid or limited access token, or one that lacks a right',
     ],
     [
       'the repository or branch is not found',
       { [`GET ${R}/git/ref/heads/main`]: [404, {}] },
       'UPSTREAM_ERROR',
       'repository-not-found',
-      'gitops.targetRepoUrl',
+      'check first gcpApiAllowlist.gitops.targetRepoUrl',
     ],
     [
       'a rule of the repository refuses the commit',
       { [`POST ${R}/git/refs`]: [422, {}] },
       'UPSTREAM_ERROR',
       'commit-refused',
-      'Gcp-Core-Request',
+      'often a rule of the repository: look first at rules on commit messages',
     ],
     [
       'the forge is down',
       { [`GET ${R}/git/ref/heads/main`]: [503, {}] },
       'UPSTREAM_UNAVAILABLE',
       'forge-unavailable',
-      'did not answer',
+      'is unavailable',
     ],
   ] as Array<[string, Answers, string, string, string]>)(
     'says that %s',
@@ -154,6 +162,57 @@ describe('explainProviderError', () => {
       expect(told!.message).not.toMatch(/https?:|example\.com|test-token/);
     },
   );
+
+  it('warns that a file named instead of a link must be used by no other project', async () => {
+    const told = await refusal({ ...GITHUB, ...link('t1', 'apis.tfvars') });
+    expect(told!.message).toContain(
+      'only if no other project uses that file (an entry makes it eligible for auto-merge)',
+    );
+  });
+
+  // gcp-core's GitLab provider lists the directory of a file that may be a link, up to 100 pages of 100.
+  it('says that a GitLab directory of more than 10000 entries is too large', async () => {
+    const P = '/api/v4/projects/infra/gcp';
+    const page = Array.from({ length: 100 }, (_, i) => ({
+      name: `f${i}`,
+      mode: '100644',
+    }));
+    const provider = createGitlabGitOpsProvider({
+      baseUrl: 'https://gitlab.example.com',
+      token: 'test-token',
+      shadowMode: false,
+      fetch: fakeFetch({
+        [`GET ${P}/repository/branches/main`]: [200, { commit: { id: 'h' } }],
+        // No newline at the end, as the path a link holds.
+        [`GET ${P}/repository/files/${FILE}`]: [
+          200,
+          {
+            encoding: 'base64',
+            content: Buffer.from('a = []').toString('base64'),
+            blob_id: 'b1',
+          },
+        ],
+        [`GET ${P}/repository/tree`]: [200, page],
+      }),
+    });
+    const told = await provider
+      .openChangeRequest({
+        repository: 'infra/gcp',
+        baseBranch: 'main',
+        branch: 'bot/change',
+        title: 't',
+        description: 'd',
+        actorEmail: 'dev@example.com',
+        mutations: [replaceFileMutation(FILE, 'a = [1]')],
+      })
+      .then(
+        () => undefined,
+        (error: unknown) => explainProviderError(error),
+      );
+    expect(told).toMatchObject({
+      details: { reason: 'iac-directory-too-large' },
+    });
+  });
 
   it('keeps a long linked path readable, or leaves it out', async () => {
     const deep = 'environments/production/payments-platform';
