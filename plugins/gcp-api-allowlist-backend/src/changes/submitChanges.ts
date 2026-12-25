@@ -292,7 +292,7 @@ export function changeDescription(input: {
 
 /**
  * The ids of gcp-core's built-in ITSM hooks that write the details into a ticket body capped at 8000 characters
- * (gcp-core-node `itsm/real.ts` at commit dd90eec: Jira `jira-dc` and `jira-cloud`, `gitlab-issue`, `github-issue`).
+ * (gcp-core-node `itsm/real.ts` at commit a09edd3: Jira `jira-dc` and `jira-cloud`, `gitlab-issue`, `github-issue`).
  */
 export const CAPPED_ITSM_HOOKS: ReadonlySet<string> = new Set([
   'jira-dc',
@@ -303,7 +303,7 @@ export const CAPPED_ITSM_HOOKS: ReadonlySet<string> = new Set([
 
 /**
  * The `details` of the ITSM event. gcp-core writes them after the summary as `Details:` then one `<key>: <JSON>` line
- * per key (gcp-core-node `itsm/real.ts`, `userText`, at commit dd90eec) and keeps at most
+ * per key (gcp-core-node `itsm/real.ts`, `userText`, at commit a09edd3) and keeps at most
  * {@link FORGE_DESCRIPTION_MAX_LENGTH} characters of that text once inert (`inertText` / `inertBlock`, which cut the
  * rest with a `(truncated)` marker). The APIs listed are the first ones whose text fits that bound
  * ({@link inertBlockLengthBound}, the larger of the two), then "and n more" as the last entry of the list: the file

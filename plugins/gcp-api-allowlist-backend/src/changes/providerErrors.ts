@@ -35,7 +35,7 @@ function naming(sentence: (name?: string) => string, name: unknown) {
 /**
  * A refusal of gcp-core's GitOps provider told in plain words, or `undefined` for one that is not known. Only fixed
  * sentences and a path of the repository: the provider's text, which may name a host or quote a token, is not used.
- * The reasons are those of gcp-core at dd90eec (gcp-core-node `gitops/real.ts`, `auth/http.ts`). Two refusals have no
+ * The reasons are those of gcp-core at a09edd3 (gcp-core-node `gitops/real.ts`, `auth/http.ts`). Two refusals have no
  * typed reason there and are told by their message.
  */
 export function explainProviderError(error: unknown): GcpCoreError | undefined {

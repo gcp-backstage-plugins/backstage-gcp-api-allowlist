@@ -250,10 +250,10 @@ install: the one of [README › Install](README.md#install), or the one of the p
 
 ```json
   "resolutions": {
-    "@gcp-backstage/backstage-plugin-gcp-core-common": "git+https://github.com/gcp-backstage-plugins/backstage-gcp-core.git#workspace=@gcp-backstage/backstage-plugin-gcp-core-common&commit=dd90eec3991badb85523fe5c75ecb231d6316e5f",
-    "@gcp-backstage/backstage-plugin-gcp-core-node": "git+https://github.com/gcp-backstage-plugins/backstage-gcp-core.git#workspace=@gcp-backstage/backstage-plugin-gcp-core-node&commit=dd90eec3991badb85523fe5c75ecb231d6316e5f",
-    "@gcp-backstage/backstage-plugin-gcp-core-react": "git+https://github.com/gcp-backstage-plugins/backstage-gcp-core.git#workspace=@gcp-backstage/backstage-plugin-gcp-core-react&commit=dd90eec3991badb85523fe5c75ecb231d6316e5f",
-    "@gcp-backstage/backstage-plugin-gcp-core-backend": "git+https://github.com/gcp-backstage-plugins/backstage-gcp-core.git#workspace=@gcp-backstage/backstage-plugin-gcp-core-backend&commit=dd90eec3991badb85523fe5c75ecb231d6316e5f",
+    "@gcp-backstage/backstage-plugin-gcp-core-common": "git+https://github.com/gcp-backstage-plugins/backstage-gcp-core.git#workspace=@gcp-backstage/backstage-plugin-gcp-core-common&commit=a09edd3227109f207fcc7e72d24ff2f1cf2a8817",
+    "@gcp-backstage/backstage-plugin-gcp-core-node": "git+https://github.com/gcp-backstage-plugins/backstage-gcp-core.git#workspace=@gcp-backstage/backstage-plugin-gcp-core-node&commit=a09edd3227109f207fcc7e72d24ff2f1cf2a8817",
+    "@gcp-backstage/backstage-plugin-gcp-core-react": "git+https://github.com/gcp-backstage-plugins/backstage-gcp-core.git#workspace=@gcp-backstage/backstage-plugin-gcp-core-react&commit=a09edd3227109f207fcc7e72d24ff2f1cf2a8817",
+    "@gcp-backstage/backstage-plugin-gcp-core-backend": "git+https://github.com/gcp-backstage-plugins/backstage-gcp-core.git#workspace=@gcp-backstage/backstage-plugin-gcp-core-backend&commit=a09edd3227109f207fcc7e72d24ff2f1cf2a8817",
     "@gcp-backstage/backstage-plugin-gcp-api-allowlist": "git+https://github.com/gcp-backstage-plugins/backstage-gcp-api-allowlist.git#workspace=@gcp-backstage/backstage-plugin-gcp-api-allowlist&commit=<sha>",
     "@gcp-backstage/backstage-plugin-gcp-api-allowlist-backend": "git+https://github.com/gcp-backstage-plugins/backstage-gcp-api-allowlist.git#workspace=@gcp-backstage/backstage-plugin-gcp-api-allowlist-backend&commit=<sha>",
     "@gcp-backstage/backstage-plugin-gcp-api-allowlist-common": "git+https://github.com/gcp-backstage-plugins/backstage-gcp-api-allowlist.git#workspace=@gcp-backstage/backstage-plugin-gcp-api-allowlist-common&commit=<sha>",
@@ -264,7 +264,7 @@ install: the one of [README › Install](README.md#install), or the one of the p
 2. In `packages/backend/package.json`, add to `dependencies`:
 
 ```json
-    "@gcp-backstage/backstage-plugin-gcp-core-backend": "git+https://github.com/gcp-backstage-plugins/backstage-gcp-core.git#workspace=@gcp-backstage/backstage-plugin-gcp-core-backend&commit=dd90eec3991badb85523fe5c75ecb231d6316e5f",
+    "@gcp-backstage/backstage-plugin-gcp-core-backend": "git+https://github.com/gcp-backstage-plugins/backstage-gcp-core.git#workspace=@gcp-backstage/backstage-plugin-gcp-core-backend&commit=a09edd3227109f207fcc7e72d24ff2f1cf2a8817",
     "@gcp-backstage/backstage-plugin-gcp-api-allowlist-backend": "git+https://github.com/gcp-backstage-plugins/backstage-gcp-api-allowlist.git#workspace=@gcp-backstage/backstage-plugin-gcp-api-allowlist-backend&commit=<sha>"
 ```
 
