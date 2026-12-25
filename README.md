@@ -35,6 +35,37 @@ drift scan (LOT-003), KPIs and CSV exports (LOT-004). Read-only on Google Cloud,
 an API whitelist or whitelisting tool; this project says allowlist. Status: **pre-alpha, LOT-001 in review** (see
 [Progress](#progress)).
 
+## Install
+
+**Needs** Backstage 1.58 (1.57 with one more line), PostgreSQL, Yarn 4 and Node `^24.15.0 || ^26.13.0`. The packages
+come from GitHub (nothing is on npm yet), pinned to this commit, the one recommended today:
+
+```text
+d958bd79f397cf795fb1beb5f515340de5210191
+```
+
+It is the `<sha>` of [Install from GitHub](HOW_TO_INTEGRATE.md#install-from-github); the whole playbook is
+[HOW_TO_INTEGRATE.md](HOW_TO_INTEGRATE.md). The plugin starts in **shadow mode**: it opens no change request until you switch it
+off.
+
+The suite plugins and gcp-core move together: GCA license manager, Looker core admin and API allowlist at their
+recommended commits pin gcp-core `dd90eec`, and an application holds one gcp-core.
+
+## What's new
+
+- **2026-12-25**: a refusal of the Git provider says what to look at, and auto-merge is announced only when the provider
+  honours file versions; check your token before you leave shadow mode ([#89](https://github.com/gcp-backstage-plugins/backstage-gcp-api-allowlist/pull/89)).
+- **2026-12-25**: a change request that only adds `allowed` APIs can merge by itself, off by default
+  ([#80](https://github.com/gcp-backstage-plugins/backstage-gcp-api-allowlist/pull/80), [#82](https://github.com/gcp-backstage-plugins/backstage-gcp-api-allowlist/pull/82)).
+- **2026-12-24**: stricter and wider `tfvars-list` edits, including a list inside an object
+  ([#76](https://github.com/gcp-backstage-plugins/backstage-gcp-api-allowlist/pull/76), [#78](https://github.com/gcp-backstage-plugins/backstage-gcp-api-allowlist/pull/78)).
+- **2026-12-24**: the IaC file of a project can be named explicitly (`gitops.projectFiles`)
+  ([#68](https://github.com/gcp-backstage-plugins/backstage-gcp-api-allowlist/pull/68), [#79](https://github.com/gcp-backstage-plugins/backstage-gcp-api-allowlist/pull/79)).
+- **2026-12-24**: redrawn screens with plain-word statuses, and install from GitHub
+  ([#65](https://github.com/gcp-backstage-plugins/backstage-gcp-api-allowlist/pull/65), [#77](https://github.com/gcp-backstage-plugins/backstage-gcp-api-allowlist/pull/77), [#69](https://github.com/gcp-backstage-plugins/backstage-gcp-api-allowlist/pull/69)).
+
+All changes and what to do when you upgrade: [CHANGELOG.md](CHANGELOG.md).
+
 ## What it changes, concretely
 
 | Without it | With it |
@@ -46,12 +77,13 @@ an API whitelist or whitelisting tool; this project says allowlist. Status: **pr
 | Nobody knows which projects run forbidden or uncataloged APIs | **Drift** on the switchboard, computed each time a project is read: forbidden enabled, restricted without exception, locked disabled, uncataloged; a scheduled scan across projects is planned (LOT-003) |
 | Compliance and adoption are guessed | Planned (LOT-004): **KPIs and CSV exports** (compliance rate, top APIs, lead time to apply) |
 
-**Change history statuses.** `MR_OPEN` (or `PIPELINE_RUNNING`) while the merge or pull request is open; `REJECTED`
-when it was closed without merge; `MERGED` once merged, while the project's live state does not show the batch yet;
-`APPLIED` when the live Service Usage state of the project shows every API of the batch (observed, never inferred
-from a pipeline: the pipeline the forge reports is the one before the merge). A merged request no longer blocks its
-APIs. Statuses are refreshed only when somebody opens the project's change history (every 30 s while it is open and a
-request is still moving): no background job refreshes them yet ([ADR 0007](docs/adr/0007-merged-change-request-status.md)).
+**Change history statuses.** *Merge request open* (or *Pipeline running*) while the merge or pull request is open;
+*Rejected* when it was closed without merge; *Merged, not applied yet* once merged, while the project's live state does
+not show the batch yet; *Applied* when the live Service Usage state of the project shows every API of the batch
+(observed, never inferred from a pipeline: the pipeline the forge reports is the one before the merge). A merged
+request no longer blocks its APIs. Statuses are refreshed only when somebody opens the project's change history (every
+30 s while it is open and a request is still moving): no background job refreshes them yet
+([ADR 0007](docs/adr/0007-merged-change-request-status.md)).
 
 ## How it works
 
@@ -75,7 +107,8 @@ request is still moving): no background job refreshes them yet ([ADR 0007](docs/
    there: the diff goes to the audit log, the history shows a dry run, and nothing is sent.
 7. **Merge or pull request**, with shadow mode off, in your IaC repository. Your team reviews and merges it, and your
    own pipeline applies it: the plugin never enables an API itself.
-8. **Change history** follows the request: `MERGED`, then `APPLIED` once the project really shows the change.
+8. **Change history** follows the request: *Merged, not applied yet*, then *Applied* once the project really shows the
+   change.
 
 ### What it is made of
 
@@ -114,24 +147,6 @@ Both diagrams are generated from code: [docs/diagrams/README.md](docs/diagrams/R
 <!-- harness:end progress -->
 
 States: ⚪ to do · 🔵 in progress · 🟠 in review · 🔴 blocked · 🟢 shipped.
-
-## Quick start
-
-**Not yet released.** Nothing is published to npm yet; when LOT-002 ships, the install commands appear here and in
-[HOW_TO_INTEGRATE.md](HOW_TO_INTEGRATE.md). What you can do today (Node `^24.15.0 || ^26.13.0`; Yarn is the
-release committed in `.yarn/releases`):
-
-```bash
-git clone git@github.com:gcp-backstage-plugins/backstage-gcp-api-allowlist.git
-# or over HTTPS: git clone https://github.com/gcp-backstage-plugins/backstage-gcp-api-allowlist.git
-cd backstage-gcp-api-allowlist
-yarn install --immutable && yarn tsc && yarn lint && yarn test && yarn build
-bash scripts/local-check.sh        # the repository checks, the same as CI
-```
-
-No `yarn` launcher? Run `node .yarn/releases/yarn-4.13.0.cjs` in its place. To see how the plugin is configured,
-read [`templates/app-config.example.yaml`](templates/app-config.example.yaml); the catalog format is
-[`schemas/api-allowlist-catalog.schema.json`](schemas/api-allowlist-catalog.schema.json).
 
 ## Source map
 

@@ -48,6 +48,7 @@ function app(options: {
   credentials?: BackstageCredentials;
   /** Replaces the simulated GitOps provider's request opening. */
   openChangeRequest?: GcpGitOpsProvider['openChangeRequest'];
+  branchPrefix?: string;
 }) {
   const permissions = mockServices.permissions.mock({
     authorize: async requests =>
@@ -115,7 +116,7 @@ function app(options: {
     settings: {
       repository: REPO,
       targetBranch: 'main',
-      branchPrefix: 'backstage/api-allowlist',
+      branchPrefix: options.branchPrefix ?? 'backstage/api-allowlist',
       shadowMode: false,
       recordInItsm: true,
     },
@@ -191,6 +192,52 @@ describe('createApiRouter', () => {
     expect(catalog.status).toBe(200);
     expect(catalog.body.catalog.entries).toHaveLength(4);
   });
+
+  it.each([
+    ['backstage/api-allowlist', 'backstage/api-allowlist'],
+    // 32 characters or more without a space or a dot: gcp-core's filter would replace it.
+    [
+      'automation/backstage/api-allowlist',
+      'automation / backstage / api-allowlist',
+    ],
+  ])(
+    'says where to look for a branch gcp-core left under %s, in an answer that keeps it readable',
+    async (branchPrefix, shown) => {
+      const tried: string[] = [];
+      const { server } = app({
+        allow: ALL,
+        branchPrefix,
+        openChangeRequest: async input => {
+          tried.push(input.branch);
+          throw new GcpCoreError('CONFLICT', 'token=s3cret', {
+            branchLeft: input.branch,
+          });
+        },
+      });
+
+      const res = await request(server)
+        .post(`/v1/projects/${PROJECT_A}/changes`)
+        .send({
+          toggles: [{ service: 'allowed.googleapis.com', enable: true }],
+        });
+
+      expect(res.status).toBe(502);
+      expect(res.body.error.message).toContain(
+        `under the prefix ${shown} (gitops.branchPrefix) for project ${PROJECT_A}`,
+      );
+      expect(res.body.error.message).toContain('maybe its change request');
+      expect(res.body.error.message).toMatch(/before sending again$/);
+      expect(res.body.error.details).toEqual({
+        reason: 'branch-left',
+        branchPrefix: shown,
+        projectId: PROJECT_A,
+      });
+      // The full name is one opaque run to gcp-core's filter: whatever is said of it must survive the filter.
+      expect(JSON.stringify(res.body)).not.toContain('<redacted>');
+      expect(JSON.stringify(res.body)).not.toContain('s3cret');
+      expect(tried).toHaveLength(1);
+    },
+  );
 
   it('answers 403 FORBIDDEN without the read permission', async () => {
     const { server } = app({ allow: [] });
@@ -371,7 +418,9 @@ describe('createApiRouter', () => {
     const { server } = app({
       allow: ALL,
       openChangeRequest: async input => {
-        throw new GcpCoreError('CONFLICT', `Branch ${input.branch} exists`);
+        throw new GcpCoreError('CONFLICT', `Branch ${input.branch} exists`, {
+          reason: 'branch_exists',
+        });
       },
     });
     const res = await request(server)
@@ -458,6 +507,7 @@ describe('createApiRouter', () => {
     const { server } = app({
       allow: ALL,
       submitter: {
+        preview: async () => ({}),
         submit: async () => {
           throw new UnprocessableError('no environment', {
             reason: 'environment-missing',

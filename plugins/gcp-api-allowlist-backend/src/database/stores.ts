@@ -44,6 +44,7 @@ export type ChangeRequestUpdate = Partial<
     | 'branch'
     | 'mrId'
     | 'mrUrl'
+    | 'autoMerge'
     | 'pipelineUrl'
     | 'itsmTicketKey'
     | 'itsmTicketUrl'
@@ -87,6 +88,7 @@ function toChangeRequest(row: any): ChangeRequest {
     ['branch', row.branch],
     ['mrId', row.mr_id],
     ['mrUrl', row.mr_url],
+    ['autoMerge', row.auto_merge],
     ['pipelineUrl', row.pipeline_url],
     ['itsmTicketKey', row.itsm_ticket_key],
     ['itsmTicketUrl', row.itsm_ticket_url],
@@ -254,6 +256,7 @@ export function createStores(knex: Knex) {
         ['branch', 'branch'],
         ['mrId', 'mr_id'],
         ['mrUrl', 'mr_url'],
+        ['autoMerge', 'auto_merge'],
         ['pipelineUrl', 'pipeline_url'],
         ['itsmTicketKey', 'itsm_ticket_key'],
         ['itsmTicketUrl', 'itsm_ticket_url'],

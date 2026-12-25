@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useApi } from '@backstage/core-plugin-api';
 import { Box, Button, Flex, Text, TextAreaField } from '@backstage/ui';
 import {
@@ -7,8 +7,10 @@ import {
   diffToggleBatch,
   MAX_REASON_LENGTH,
   MergedApiRow,
+  RepositoryCheck,
 } from '@gcp-backstage/backstage-plugin-gcp-api-allowlist-common';
 import { gcpApiAllowlistApiRef } from '../api/AllowlistClient';
+import { repositoryCheckText } from './repositoryCheckText';
 import { Dialog, ErrorPanel } from './shared';
 import { StagedToggles, warningText } from './Switchboard';
 
@@ -53,6 +55,8 @@ export function BatchReviewDialog(props: {
   rows: MergedApiRow[];
   staged: StagedToggles;
   shadowMode: boolean;
+  /** Auto-merge is on: the server is asked what to announce. Off: nothing is said or sent about it. */
+  autoMerge?: boolean;
   onApplied: (result: ChangeSubmitResponse) => void;
   onClose: () => void;
 }) {
@@ -72,6 +76,32 @@ export function BatchReviewDialog(props: {
   const [reason, setReason] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>();
+  // The server's answer on the state of now, asked again after a sending that failed. `null`: nothing to say.
+  const [announced, setAnnounced] = useState<boolean | null>();
+  const [check, setCheck] = useState<RepositoryCheck>();
+  const [attempt, setAttempt] = useState(0);
+  const asked = Boolean(props.autoMerge && diff.ok);
+  const { projectId } = props;
+  useEffect(() => {
+    if (!asked) return undefined;
+    let live = true;
+    setAnnounced(undefined);
+    setCheck(undefined);
+    api.previewChanges(projectId, { toggles }).then(
+      preview => {
+        if (!live) return;
+        setAnnounced(preview.autoMerge?.mayMerge ?? null);
+        setCheck(preview.repositoryCheck);
+      },
+      // Not known: a review is announced, and the change is sent as one that waits for it.
+      () => live && setAnnounced(false),
+    );
+    return () => {
+      live = false;
+    };
+  }, [api, asked, projectId, toggles, attempt]);
+  const checking = asked && announced === undefined;
+  const refused = Boolean(check?.checked && check.refusal);
 
   async function apply() {
     setBusy(true);
@@ -81,11 +111,16 @@ export function BatchReviewDialog(props: {
       const result = await api.submitChanges(props.projectId, {
         toggles,
         ...(trimmed ? { reason: trimmed } : {}),
+        // Only what was announced may be asked.
+        ...(asked && typeof announced === 'boolean'
+          ? { autoMerge: announced }
+          : {}),
       });
       props.onApplied(result);
     } catch (e) {
       setError(e);
       setBusy(false);
+      setAttempt(n => n + 1);
     }
   }
 
@@ -98,7 +133,11 @@ export function BatchReviewDialog(props: {
           <Button variant="secondary" onPress={props.onClose}>
             Cancel
           </Button>
-          <Button isDisabled={!diff.ok} isPending={busy} onPress={apply}>
+          <Button
+            isDisabled={!diff.ok || checking}
+            isPending={busy}
+            onPress={apply}
+          >
             Apply via GitOps
           </Button>
         </>
@@ -114,6 +153,20 @@ export function BatchReviewDialog(props: {
             opened, the audit log records the diff.
           </Text>
         )}
+        {checking && (
+          <Text as="p" aria-busy="true">
+            Checking whether this change may merge by itself…
+          </Text>
+        )}
+        {/* A change that would be refused neither merges nor waits for a review. */}
+        {asked && typeof announced === 'boolean' && !refused && (
+          <Text as="p">
+            {announced
+              ? "This change may merge by itself once the Git provider's own rules are met, possibly without anybody reviewing it."
+              : 'This change does not merge by itself: it waits for a review.'}
+          </Text>
+        )}
+        {asked && check && <Text as="p">{repositoryCheckText(check)}</Text>}
         <NamedList name="To enable" items={diff.apisToEnable} />
         <NamedList name="To disable" items={diff.apisToDisable} />
         <NamedList

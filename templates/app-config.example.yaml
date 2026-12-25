@@ -25,8 +25,15 @@ gcpApiAllowlist:
     targetBranch: main
     patcher: tfvars-list              # tfvars-list | yaml-list | json-list | <id of your custom patcher>
     filePathTemplate: "projects/{environment}/{projectId}/apis.auto.tfvars"
+    # Only for the projects whose file name differs from the template: an entry wins over it.
+    # projectFiles:
+    #   my-project-dev: "projects/{environment}/my-project-dev-x1y2/apis.auto.tfvars"
     variableName: activate_apis       # tfvars variable, or dotted key path for yaml-list / json-list
-    autoMergeAllowedTier: false       # true: auto-merge once the pipeline passes (allowed tier); not applied yet, ADR 0006
+    # tfvars-list also takes a dotted path to a list inside an object: variableName: project.services
+    # true: a change that only adds `allowed` APIs may merge without any review. Also needs
+    # gcpCore.gitops.autoMerge.environments and provider rules: read HOW_TO_INTEGRATE.md (Auto-merge) first.
+    # A projectFiles entry then means that the file belongs to that project only.
+    autoMergeAllowedTier: false
     branchPrefix: "backstage/api-allowlist"   # at most 100 characters
 
   itsm:

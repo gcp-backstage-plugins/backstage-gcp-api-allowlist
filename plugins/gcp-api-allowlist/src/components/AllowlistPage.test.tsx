@@ -236,7 +236,7 @@ describe('AllowlistPage', () => {
     ).toHaveTextContent('Dry run: nothing sent');
   });
 
-  it('requests an exception and shows the row as PENDING_APPROVAL', async () => {
+  it('requests an exception and shows the row as waiting for approval', async () => {
     const getProjectApis = jest
       .fn()
       .mockResolvedValueOnce(apisResponse())
@@ -267,7 +267,7 @@ describe('AllowlistPage', () => {
       target: { value: 'models, spend, data class' },
     });
     fireEvent.click(screen.getByRole('button', { name: 'Submit request' }));
-    const pending = await screen.findByText('PENDING_APPROVAL');
+    const pending = await screen.findByText('Waiting for approval');
     expect(pending.closest('tr')).toHaveTextContent('Vertex AI API');
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });

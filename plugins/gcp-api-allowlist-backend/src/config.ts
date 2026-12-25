@@ -6,6 +6,7 @@ import {
 import { configBoolean } from '@gcp-backstage/backstage-plugin-gcp-core-common';
 import { z } from 'zod';
 import { repositoryFromUrl } from './catalog/sources';
+import { projectFileProblems } from './changes/projectFiles';
 import { MAX_BRANCH_PREFIX_LENGTH } from './changes/forgeText';
 import type { ChangeSubmitterSettings } from './changes/submitChanges';
 
@@ -41,6 +42,16 @@ const schema = z.strictObject({
         .string()
         .min(1)
         .default('projects/{environment}/{projectId}/apis.auto.tfvars'),
+      projectFiles: z
+        .record(z.string(), z.string())
+        .superRefine((map, ctx) => {
+          for (const [projectId, message] of Object.entries(
+            projectFileProblems(map),
+          )) {
+            ctx.addIssue({ code: 'custom', path: [projectId], message });
+          }
+        })
+        .optional(),
       variableName: z.string().min(1).default('activate_apis'),
       autoMergeAllowedTier: configBoolean(false),
       // The branch is `<prefix>/<project id>/<hash>`: bounded so that it stays under the branch limit (forgeText).
@@ -126,6 +137,7 @@ export function changeSubmitterSettings(
   const targetRepoUrl = settings.gitops.targetRepoUrl;
   if (!targetRepoUrl) return undefined;
   const pageUrl = requestPageUrl(root, settings.pagePath);
+  const projectFiles = Object.entries(settings.gitops.projectFiles ?? {});
   return {
     repository: repositoryFromUrl(targetRepoUrl),
     targetBranch: settings.gitops.targetBranch,
@@ -133,5 +145,6 @@ export function changeSubmitterSettings(
     shadowMode,
     recordInItsm: settings.itsm.recordSelfServiceChanges,
     ...(pageUrl ? { requestPageUrl: pageUrl } : {}),
+    ...(projectFiles.length > 0 ? { projectFiles: new Map(projectFiles) } : {}),
   };
 }

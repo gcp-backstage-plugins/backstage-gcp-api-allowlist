@@ -9,7 +9,8 @@
   "publishConfig": {
     "access": "public",
     "main": "dist/index.cjs.js",
-    "types": "dist/index.d.ts"
+    "types": "dist/index.d.ts",
+    "module": "dist/index.esm.js"
   },
   "repository": {
     "type": "git",
@@ -30,7 +31,9 @@
     "build": "backstage-cli package build",
     "lint": "backstage-cli package lint",
     "test": "backstage-cli package test",
-    "clean": "backstage-cli package clean"
+    "clean": "backstage-cli package clean",
+    "prepack": "node ../../scripts/prepack-git.cjs",
+    "postpack": "backstage-cli package postpack"
   },
   "sideEffects": false,
   "dependencies": {
@@ -40,8 +43,12 @@
   },
   "devDependencies": {
     "@backstage/cli": "^0.36.8",
-    "@gcp-backstage/backstage-plugin-gcp-core-common": "git+https://github.com/gcp-backstage-plugins/backstage-gcp-core.git#workspace=@gcp-backstage/backstage-plugin-gcp-core-common&commit=1c2392f817414ce90439ce665e1d963b814e9332",
+    "@gcp-backstage/backstage-plugin-gcp-core-common": "git+https://github.com/gcp-backstage-plugins/backstage-gcp-core.git#workspace=@gcp-backstage/backstage-plugin-gcp-core-common&commit=a09edd3227109f207fcc7e72d24ff2f1cf2a8817",
     "ajv": "8.20.0",
     "ajv-formats": "3.0.1"
-  }
+  },
+  "files": [
+    "dist",
+    "NOTICE"
+  ]
 }

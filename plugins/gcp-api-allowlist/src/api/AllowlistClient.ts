@@ -2,6 +2,7 @@ import { createApiRef } from '@backstage/core-plugin-api';
 import {
   ApiErrorBody,
   ChangeBatchRequest,
+  ChangePreviewResponse,
   changeBatchRequestSchema,
   ChangeSubmitResponse,
   ExceptionRequest,
@@ -21,6 +22,11 @@ import {
 export interface GcpApiAllowlistApi {
   listProjects(): Promise<ProjectsResponse>;
   getProjectApis(projectId: string): Promise<ProjectApisResponse>;
+  /** What sending this batch would decide now; nothing is written. */
+  previewChanges(
+    projectId: string,
+    batch: ChangeBatchRequest,
+  ): Promise<ChangePreviewResponse>;
   submitChanges(
     projectId: string,
     batch: ChangeBatchRequest,
@@ -82,6 +88,22 @@ export class GcpApiAllowlistClient implements GcpApiAllowlistApi {
 
   getProjectApis(projectId: string): Promise<ProjectApisResponse> {
     return this.call(`/projects/${encodeURIComponent(projectId)}/apis`);
+  }
+
+  previewChanges(
+    projectId: string,
+    batch: ChangeBatchRequest,
+  ): Promise<ChangePreviewResponse> {
+    const body = changeBatchRequestSchema.safeParse(batch);
+    if (!body.success) return invalid();
+    return this.call(
+      `/projects/${encodeURIComponent(projectId)}/changes/preview`,
+      {
+        method: 'POST',
+        headers: JSON_HEADERS,
+        body: JSON.stringify(body.data),
+      },
+    );
   }
 
   submitChanges(

@@ -56,6 +56,19 @@ describe('GcpApiAllowlistClient', () => {
     });
   });
 
+  it('asks what a batch would decide on the preview route', async () => {
+    const { api, fetch } = client(json(200, { autoMerge: { mayMerge: true } }));
+    await expect(
+      api.previewChanges(ID_A, {
+        toggles: [{ service: 'a.googleapis.com', enable: true }],
+      }),
+    ).resolves.toEqual({ autoMerge: { mayMerge: true } });
+    expect(fetch).toHaveBeenCalledWith(
+      `${BASE}/v1/projects/${ID_A}/changes/preview`,
+      expect.objectContaining({ method: 'POST' }),
+    );
+  });
+
   it('refuses a blank justification before calling the backend', async () => {
     const { api, fetch } = client();
     await expect(

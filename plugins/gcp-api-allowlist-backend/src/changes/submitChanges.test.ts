@@ -48,7 +48,9 @@ const TFVARS = 'activate_apis = [\n  "locked.googleapis.com",\n]\n';
 
 function setup(
   options: {
+    variableName?: string;
     shadowMode?: boolean;
+    forgeDeadlineMs?: number;
     gitops?: GcpGitOpsProvider;
     itsm?: GcpItsmHook;
     environment?: string | null;
@@ -60,6 +62,9 @@ function setup(
     catalog?: LoadedCatalog;
     /** APIs enabled on the project besides the locked one (the simulated Service Usage). */
     enabled?: string[];
+    patchMessageIsSafe?: boolean;
+    /** `gitops.projectFiles`. */
+    projectFiles?: Record<string, string>;
   } = {},
 ) {
   const projectId = options.projectId ?? PROJECT_A;
@@ -108,6 +113,9 @@ function setup(
     now: () => NOW,
   });
   const submitter = createChangeSubmitter({
+    ...(options.patchMessageIsSafe === undefined
+      ? {}
+      : { patchMessageIsSafe: options.patchMessageIsSafe }),
     reader,
     changes,
     gitops,
@@ -116,7 +124,7 @@ function setup(
     logger: mockServices.logger.mock(),
     patcher: createBuiltInPatcher('tfvars-list', {
       filePathTemplate: 'projects/{environment}/{projectId}/apis.auto.tfvars',
-      variableName: 'activate_apis',
+      variableName: options.variableName ?? 'activate_apis',
     }),
     settings: {
       repository: REPO,
@@ -124,6 +132,12 @@ function setup(
       branchPrefix: 'backstage/api-allowlist',
       shadowMode: options.shadowMode ?? false,
       recordInItsm: true,
+      ...(options.forgeDeadlineMs
+        ? { forgeDeadlineMs: options.forgeDeadlineMs }
+        : {}),
+      ...(options.projectFiles
+        ? { projectFiles: new Map(Object.entries(options.projectFiles)) }
+        : {}),
       ...(options.requestPageUrl
         ? { requestPageUrl: options.requestPageUrl }
         : {}),
@@ -139,6 +153,179 @@ const ENABLE_ALLOWED = {
   toggles: [{ service: 'allowed.googleapis.com', enable: true }],
   reason: 'needed for a feature',
 };
+
+describe('createChangeSubmitter when the forge does not answer', () => {
+  // The dry run holds the lock of the project: it cannot wait for as long as the forge takes.
+  it.each(['readFileVersion', 'previewChangeRequest'])(
+    'ends the dry run in bounded time when %s hangs',
+    async method => {
+      const simulated = createSimulatedGitOpsProvider({
+        files: { [REPO]: { [FILE]: TFVARS } },
+      });
+      const gitops = { ...simulated, [method]: () => new Promise(() => {}) };
+      const { submitter, changes } = setup({
+        gitops,
+        shadowMode: true,
+        forgeDeadlineMs: 20,
+      });
+
+      const error = await submitter
+        .submit(USER, PROJECT_A, ENABLE_ALLOWED, { mayToggle: true })
+        .catch(e => e);
+
+      expect(error).toMatchObject({
+        code: 'UPSTREAM_UNAVAILABLE',
+        details: { reason: 'forge-unavailable' },
+      });
+      expect(error.message).toContain('try again later');
+      expect(changes.rows.map(r => r.status)).toEqual(['FAILED']);
+    },
+    2000,
+  );
+});
+
+describe('createChangeSubmitter and the check of the repository', () => {
+  const after = <T>(ms: number, value: T) =>
+    new Promise<T>(resolve => setTimeout(resolve, ms, value));
+  const taken = {
+    status: 'refused' as const,
+    files: [],
+    notChecked: [],
+    refusal: {
+      reason: 'branch_exists' as const,
+      code: 'CONFLICT' as const,
+      message: 'x',
+    },
+  };
+
+  // One limit for the whole check: the project is locked while it runs.
+  it('gives all the reads of a dry run one limit, not one each', async () => {
+    const simulated = createSimulatedGitOpsProvider({
+      files: { [REPO]: { [FILE]: TFVARS } },
+    });
+    const previewChangeRequest = jest.fn(() => after(60, taken));
+    const { submitter } = setup({
+      gitops: {
+        ...simulated,
+        readFileVersion: async (...a) =>
+          after(60, await simulated.readFileVersion(...a)),
+        previewChangeRequest,
+      },
+      shadowMode: true,
+      forgeDeadlineMs: 100,
+    });
+
+    const error = await submitter
+      .submit(USER, PROJECT_A, ENABLE_ALLOWED, { mayToggle: true })
+      .catch(e => e);
+
+    expect(error.details).toEqual({ reason: 'forge-unavailable' });
+    expect(previewChangeRequest).toHaveBeenCalledTimes(1);
+  });
+
+  // gcp-core plans with our mutation: it says itself that the file is no longer the one the plugin read.
+  it('says the file changed when the preview finds another one', async () => {
+    const simulated = createSimulatedGitOpsProvider({
+      files: { [REPO]: { [FILE]: TFVARS } },
+    });
+    const gitops = Object.assign(simulated, {
+      // Read without a version, as some providers give it: only the content tells.
+      readFileVersion: async () => ({
+        content: TFVARS.replace('locked', 'compute'),
+        commitSha: 'c0',
+      }),
+    });
+    const { submitter } = setup({ gitops, shadowMode: true });
+
+    const error = await submitter
+      .submit(USER, PROJECT_A, ENABLE_ALLOWED, { mayToggle: true })
+      .catch(e => e);
+
+    expect(error.details).toEqual({ reason: 'file-changed' });
+  });
+});
+
+describe('createChangeSubmitter with gitops.projectFiles', () => {
+  const submit = (context: ReturnType<typeof setup>) =>
+    context.submitter.submit(USER, PROJECT_A, ENABLE_ALLOWED, {
+      mayToggle: true,
+    });
+  const simulated = (files: Record<string, string>) =>
+    createSimulatedGitOpsProvider({ files: { [REPO]: files } });
+
+  it('patches the mapped file, not the one of the template', async () => {
+    const mapped = 'teams/dev/proj-a-x1.tfvars';
+    const gitops = simulated({ [FILE]: TFVARS, [mapped]: TFVARS });
+    const context = setup({
+      gitops,
+      projectFiles: { [PROJECT_A]: 'teams/{environment}/proj-a-x1.tfvars' },
+    });
+    await submit(context);
+    expect(gitops.requests[0].mutations.map(m => m.path)).toEqual([mapped]);
+  });
+
+  it('writes nothing when the template path is mapped to another project', async () => {
+    const gitops = simulated({ [FILE]: TFVARS });
+    const context = setup({ gitops, projectFiles: { 'proj-b': FILE } });
+    await expect(submit(context)).rejects.toMatchObject({
+      status: 422,
+      details: { reason: 'iac-file-shared' },
+    });
+    expect(gitops.requests).toHaveLength(0);
+    expect(context.changes.rows).toMatchObject([{ status: 'FAILED' }]);
+    expect(context.audit.entries).toMatchObject([
+      {
+        action: 'gcp-api-allowlist.change.failed',
+        details: { reason: 'iac-file-shared' },
+      },
+    ]);
+  });
+
+  it('records the mapped file in the audit entry', async () => {
+    const mapped = 'teams/dev/proj-a-x1.tfvars';
+    const context = setup({
+      gitops: simulated({ [mapped]: TFVARS }),
+      projectFiles: { [PROJECT_A]: mapped },
+    });
+    await submit(context);
+    expect(context.audit.entries.at(-1)?.details).toMatchObject({
+      file: mapped,
+    });
+  });
+
+  it.each([
+    [true, 'activate_apis is not a list'],
+    [false, undefined],
+  ])(
+    'returns why the file cannot be patched when the message is safe: %s',
+    async (safe, message) => {
+      const context = setup({
+        gitops: simulated({ [FILE]: 'activate_apis = "x"\n' }),
+        patchMessageIsSafe: safe,
+      });
+      const error = await submit(context).catch(e => e);
+      expect(error.details).toMatchObject({ reason: 'not-a-list' });
+      expect(error.details.message).toBe(message);
+    },
+  );
+
+  it('fails as today on a mapped file that is missing', async () => {
+    const context = setup({ projectFiles: { [PROJECT_A]: 'none.tfvars' } });
+    await expect(submit(context)).rejects.toMatchObject({
+      details: { reason: 'iac-file-missing', file: 'none.tfvars' },
+    });
+  });
+
+  it('says that the project has no environment when its mapped file needs one', async () => {
+    const context = setup({
+      environment: null,
+      projectFiles: { [PROJECT_A]: '{environment}/a.tfvars' },
+    });
+    await expect(submit(context)).rejects.toMatchObject({
+      details: { reason: 'environment-missing' },
+    });
+  });
+});
 
 describe('createChangeSubmitter', () => {
   it('opens one change request with only the target file, a deterministic branch, and records it', async () => {
@@ -353,7 +540,10 @@ ${many
     expect(mr.title.startsWith(`API allowlist: ${id}: `)).toBe(true);
     expect(mr.title.length).toBeLessThanOrEqual(FORGE_TITLE_MAX_LENGTH);
     expect(mr.title).toMatch(/ and \d+ more\)$/);
-    expect(gitlab.posted.commit!.commit_message).toBe(mr.title);
+    // The subject; gcp-core adds its own trailer below it.
+    expect(gitlab.posted.commit!.commit_message.split('\n\n')[0]).toBe(
+      mr.title,
+    );
   });
 
   it('fits the title and the ITSM summary by their inert length: digit-heavy names that fit by length are not cut by gcp-core', async () => {
@@ -757,7 +947,9 @@ ${[...on, ...off]
       openChangeRequest: async input => {
         tried.push(input.branch);
         if (tried.length === 1) {
-          throw new GcpCoreError('CONFLICT', `Branch ${input.branch} exists`);
+          throw new GcpCoreError('CONFLICT', `Branch ${input.branch} exists`, {
+            reason: 'branch_exists',
+          });
         }
         return sim.openChangeRequest(input);
       },
@@ -786,7 +978,9 @@ ${[...on, ...off]
       }),
       openChangeRequest: async input => {
         tried.push(input.branch);
-        throw new GcpCoreError('CONFLICT', `Branch ${input.branch} exists`);
+        throw new GcpCoreError('CONFLICT', `Branch ${input.branch} exists`, {
+          reason: 'branch_exists',
+        });
       },
     };
     const { submitter, changes, audit } = setup({ gitops: taken });
@@ -807,6 +1001,75 @@ ${[...on, ...off]
         .map(e => e.details?.branch),
     ).toEqual([tried[tried.length - 1]]);
   });
+
+  it.each([
+    ['gives no reason', undefined],
+    ['gives another reason', { reason: 'locked_branch' }],
+  ])(
+    'tries no other branch name on a conflict that %s',
+    async (_name, details) => {
+      const tried: string[] = [];
+      const conflicting: GcpGitOpsProvider = {
+        ...createSimulatedGitOpsProvider({
+          files: { [REPO]: { [FILE]: TFVARS } },
+        }),
+        openChangeRequest: async input => {
+          tried.push(input.branch);
+          throw new GcpCoreError('CONFLICT', 'refused', details);
+        },
+      };
+      const { submitter, changes } = setup({ gitops: conflicting });
+
+      await expect(
+        submitter.submit(USER, PROJECT_A, ENABLE_ALLOWED, { mayToggle: true }),
+      ).rejects.toMatchObject({ details: { reason: 'open-failed' } });
+      expect(tried).toHaveLength(1);
+      expect(changes.rows.map(r => r.status)).toEqual(['FAILED']);
+    },
+  );
+
+  it.each([
+    ['a failed write', 'UPSTREAM_UNAVAILABLE', undefined],
+    ['a taken branch', 'CONFLICT', 'branch_exists'],
+    ['a moved file', 'CONFLICT', 'file_moved'],
+  ] as const)(
+    'stops at once and says where to look when gcp-core left a branch, after %s',
+    async (_name, code, reason) => {
+      const tried: string[] = [];
+      const leaving: GcpGitOpsProvider = {
+        ...createSimulatedGitOpsProvider({
+          files: { [REPO]: { [FILE]: TFVARS } },
+        }),
+        openChangeRequest: async input => {
+          tried.push(input.branch);
+          throw new GcpCoreError(code, 'token=s3cret', {
+            ...(reason ? { reason } : {}),
+            branchLeft: input.branch,
+          });
+        },
+      };
+      const { submitter, changes } = setup({ gitops: leaving });
+
+      const error = await submitter
+        .submit(USER, PROJECT_A, ENABLE_ALLOWED, { mayToggle: true })
+        .catch(e => e);
+
+      expect(tried).toHaveLength(1);
+      expect(error.details).toEqual({
+        reason: 'branch-left',
+        branchPrefix: 'backstage/api-allowlist',
+        projectId: PROJECT_A,
+      });
+      expect(error.message).toContain(
+        `under the prefix backstage/api-allowlist (gitops.branchPrefix) for project ${PROJECT_A}`,
+      );
+      expect(error.message).toContain('maybe its change request');
+      expect(error.message).not.toContain('s3cret');
+      expect(changes.rows.map(r => [r.status, r.branch])).toEqual([
+        ['FAILED', tried[0]],
+      ]);
+    },
+  );
 
   it('marks the request FAILED and opens no ticket when the git provider fails', async () => {
     const failing: GcpGitOpsProvider = {
@@ -1092,5 +1355,40 @@ ${[...on, ...off]
       PROJECT_A,
       'configure',
     );
+  });
+});
+
+describe('tfvars-list with a dotted variableName (#60)', () => {
+  const dotted = (content: string) => {
+    const gitops = createSimulatedGitOpsProvider({
+      files: { [REPO]: { [FILE]: content } },
+    });
+    return { ...setup({ gitops, variableName: 'project.services' }), gitops };
+  };
+
+  it('opens a request that changes only the list inside the object', async () => {
+    const file =
+      'project = {\n  name     = "demo"\n  services = ["locked.googleapis.com"]\n}\n';
+    const { submitter, gitops } = dotted(file);
+
+    await submitter.submit(USER, PROJECT_A, ENABLE_ALLOWED, {
+      mayToggle: true,
+    });
+
+    expect(gitops.requests[0].mutations[0].apply(file)).toBe(
+      'project = {\n  name     = "demo"\n  services = [\n    "allowed.googleapis.com",\n    "locked.googleapis.com",\n  ]\n}\n',
+    );
+  });
+
+  it('refuses a file without the path, and opens nothing', async () => {
+    const { submitter, gitops } = dotted('activate_apis = []\n');
+
+    await expect(
+      submitter.submit(USER, PROJECT_A, ENABLE_ALLOWED, { mayToggle: true }),
+    ).rejects.toMatchObject({
+      code: 'CONFLICT',
+      details: { reason: 'invalid-path', file: FILE },
+    });
+    expect(gitops.requests).toHaveLength(0);
   });
 });

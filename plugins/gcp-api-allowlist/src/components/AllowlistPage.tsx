@@ -8,16 +8,20 @@ import {
   MergedApiRow,
   ProjectApisResponse,
   ProjectsResponse,
+  RepositoryCheck,
 } from '@gcp-backstage/backstage-plugin-gcp-api-allowlist-common';
 import {
   AllowlistApiError,
   gcpApiAllowlistApiRef,
 } from '../api/AllowlistClient';
+import { autoMergeText } from './autoMergeText';
 import { BatchReviewDialog } from './BatchReviewDialog';
 import { ChangeHistory } from './ChangeHistory';
 import { ExceptionRequestDialog } from './ExceptionRequestDialog';
 import { ProjectSelector } from './ProjectSelector';
+import { repositoryCheckText } from './repositoryCheckText';
 import { ErrorPanel, httpsUrl, WRAPPED } from './shared';
+import { statusLabel } from '../statusLabels';
 import { StagedToggles, Switchboard } from './Switchboard';
 
 type DialogState =
@@ -25,8 +29,14 @@ type DialogState =
   | { kind: 'exception'; row: MergedApiRow }
   | undefined;
 
-function LastChange(props: { request: ChangeRequestView }) {
-  const { request } = props;
+interface Sent {
+  request: ChangeRequestView;
+  /** A dry run: what reading the Git repository said. */
+  repositoryCheck?: RepositoryCheck;
+}
+
+function LastChange(props: Sent) {
+  const { request, repositoryCheck } = props;
   const mr = httpsUrl(request.mrUrl);
   let text: string;
   if (request.shadow) {
@@ -34,11 +44,14 @@ function LastChange(props: { request: ChangeRequestView }) {
       'Dry run: nothing sent. Shadow mode is on: the audit log records the diff that would have been committed.';
   } else if (request.status === 'MR_OPEN') {
     text = 'Merge request opened';
+  } else if (request.status === 'MERGED' && request.autoMerge) {
+    text = 'Merge request opened and already merged';
   } else if (request.status === 'PENDING_APPROVAL') {
     text = 'Exception requested: waiting for an admin';
   } else {
-    text = `Request ${request.status}`;
+    text = `Request status: ${statusLabel(request.status)}`;
   }
+  const merge = request.shadow ? undefined : autoMergeText(request);
   return (
     <Box role="status" aria-label="Last change" my="2">
       <Text as="p">
@@ -52,6 +65,10 @@ function LastChange(props: { request: ChangeRequestView }) {
           </>
         )}
       </Text>
+      {merge && <Text as="p">{merge}</Text>}
+      {repositoryCheck && (
+        <Text as="p">{repositoryCheckText(repositoryCheck)}</Text>
+      )}
     </Box>
   );
 }
@@ -114,7 +131,7 @@ export function AllowlistPage() {
   const apis = useProjectApis(projectId);
   const [staged, setStaged] = useState<StagedToggles>({});
   const [dialog, setDialog] = useState<DialogState>();
-  const [lastChange, setLastChange] = useState<ChangeRequestView>();
+  const [lastChange, setLastChange] = useState<Sent>();
   const [historyKey, setHistoryKey] = useState(0);
 
   // A batch belongs to one project: selecting another drops it.
@@ -144,9 +161,9 @@ export function AllowlistPage() {
       return next;
     });
 
-  const afterWrite = (request: ChangeRequestView) => {
+  const afterWrite = (sent: Sent) => {
     setDialog(undefined);
-    setLastChange(request);
+    setLastChange(sent);
     apis.reload();
     setHistoryKey(k => k + 1);
   };
@@ -223,9 +240,13 @@ export function AllowlistPage() {
           rows={rows}
           staged={staged}
           shadowMode={shadowMode}
+          autoMerge={
+            apis.response?.status === 'ok' &&
+            apis.response.autoMerge !== undefined
+          }
           onApplied={result => {
             setStaged({});
-            afterWrite(result.request);
+            afterWrite(result);
           }}
           onClose={() => setDialog(undefined)}
         />
@@ -234,7 +255,7 @@ export function AllowlistPage() {
         <ExceptionRequestDialog
           projectId={projectId}
           row={dialog.row}
-          onRequested={result => afterWrite(result.request)}
+          onRequested={result => afterWrite(result)}
           onClose={() => setDialog(undefined)}
         />
       )}
@@ -251,7 +272,7 @@ function ProjectView(props: {
   onReview: () => void;
   onDiscard: () => void;
   onRequestException: (row: MergedApiRow) => void;
-  lastChange?: ChangeRequestView;
+  lastChange?: Sent;
   historyKey: number;
 }) {
   const { apis, diff } = props;
@@ -300,7 +321,12 @@ function ProjectView(props: {
   }
   return (
     <Flex direction="column" gap="3">
-      {props.lastChange && <LastChange request={props.lastChange} />}
+      {props.lastChange && (
+        <LastChange
+          request={props.lastChange.request}
+          repositoryCheck={props.lastChange.repositoryCheck}
+        />
+      )}
       {count > 0 && (
         <Box
           as="section"

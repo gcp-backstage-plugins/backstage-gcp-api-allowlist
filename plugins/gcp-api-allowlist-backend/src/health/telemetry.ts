@@ -42,8 +42,20 @@ export function trackGitOps(
 ): GcpGitOpsProvider {
   const call = <T>(operation: string, fn: () => Promise<T>) =>
     recorder.track({ target: 'gitops', operation, origin }, fn);
+  const preview = provider.previewChangeRequest?.bind(provider);
   return {
     id: provider.id,
+    // Absent stays absent: it says that the repository cannot be checked.
+    ...(preview
+      ? {
+          previewChangeRequest: input =>
+            call('previewChangeRequest', () => preview(input)),
+        }
+      : {}),
+    // Read at each access, as gcp-core gives it (a getter that a spread would not copy).
+    get honoursExpectedVersions() {
+      return provider.honoursExpectedVersions;
+    },
     readFile: (repository, path, ref) =>
       call('readFile', () => provider.readFile(repository, path, ref)),
     readFileVersion: (repository, path, ref) =>

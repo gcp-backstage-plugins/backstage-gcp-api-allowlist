@@ -50,6 +50,20 @@ describe('Switchboard', () => {
     }
   });
 
+  // Their columns are narrow: the kit breaks only a long label unless asked to.
+  it('lets every status chip wrap, with no style sheet of its own', () => {
+    renderBoard();
+    const chips = [...document.querySelectorAll('[data-status]')];
+    expect(chips.length).toBeGreaterThan(0);
+    for (const chip of chips) {
+      expect(chip).toHaveStyle({ whiteSpace: 'normal', height: 'auto' });
+    }
+    // react-aria adds style elements of its own; none of them may be about the chips.
+    for (const sheet of document.querySelectorAll('style')) {
+      expect(sheet.textContent).not.toContain("[role='status']");
+    }
+  });
+
   it('groups the APIs by category, uncataloged APIs last', () => {
     renderBoard();
     expect(
@@ -189,10 +203,10 @@ describe('Switchboard', () => {
     expect(row.getByText(/ask the platform team/)).toBeVisible();
   });
 
-  it('flags an enabled API absent from the catalog as UNCATALOGED / DRIFT', () => {
+  it('flags an enabled API absent from the catalog', () => {
     renderBoard();
     expect(
-      within(rowOf('legacy.example.com')).getByText('UNCATALOGED / DRIFT'),
+      within(rowOf('legacy.example.com')).getByText('Not in the catalog'),
     ).toBeInTheDocument();
   });
 
@@ -210,7 +224,7 @@ describe('Switchboard', () => {
       }),
     });
     expect(
-      within(rowOf('Vertex AI API')).getByText('PENDING_APPROVAL'),
+      within(rowOf('Vertex AI API')).getByText('Waiting for approval'),
     ).toBeInTheDocument();
     expect(
       within(rowOf('Vertex AI API')).getByRole('button', {
@@ -218,7 +232,7 @@ describe('Switchboard', () => {
       }),
     ).toBeDisabled();
     expect(
-      within(rowOf('Compute Engine API')).getByText('Pending MR'),
+      within(rowOf('Compute Engine API')).getByText('Merge request open'),
     ).toBeInTheDocument();
   });
 
@@ -234,12 +248,25 @@ describe('Switchboard', () => {
     expect(rowOf('Vertex AI API')).toBeVisible();
   });
 
+  it('gives every category table the same column widths, so that the columns line up', () => {
+    renderBoard();
+    const widths = screen.getAllByRole('grid').map(table =>
+      within(table)
+        .getAllByRole('columnheader')
+        .map(header => header.style.width),
+    );
+    expect(widths.length).toBeGreaterThan(1);
+    expect(new Set(widths.map(String)).size).toBe(1);
+    // Every column but the first has a set width.
+    expect(widths[0].slice(1).every(Boolean)).toBe(true);
+  });
+
   it.each([
     ['Tier', 'forbidden', ['dataflow.googleapis.com']],
     ['Tier', 'uncataloged', ['legacy.example.com']],
     [
       'State',
-      'ENABLED',
+      'Enabled',
       [
         'cloudresourcemanager.googleapis.com',
         'bigquery.googleapis.com',

@@ -24,10 +24,46 @@ export const changeBatchRequestSchema = z.strictObject({
     .min(1)
     .max(200),
   reason: z.string().max(MAX_REASON_LENGTH).optional(),
+  /**
+   * `true` when the sender was told that this change may merge by itself (the preview). Without it the change is never
+   * set to merge by itself: it waits for a review, as announced.
+   */
+  autoMerge: z.boolean().optional(),
 });
 
 /** @public */
 export type ChangeBatchRequest = z.infer<typeof changeBatchRequestSchema>;
+
+/**
+ * Answer of `POST /v1/projects/:projectId/changes/preview`, computed by the server from the state of this moment;
+ * nothing is written. `autoMerge` is present when `gitops.autoMergeAllowedTier` is on and writes are live: `mayMerge`,
+ * the change may merge by itself if it is sent with `autoMerge: true`; else it waits for a review.
+ *
+ * @public
+ */
+export interface ChangePreviewResponse {
+  autoMerge?: { mayMerge: boolean };
+  /** With `autoMerge`: what reading the Git repository said of the change. */
+  repositoryCheck?: RepositoryCheck;
+}
+
+/**
+ * What the read-only check of the Git repository said of a change (gcp-core `previewChangeRequest`). It tests the
+ * right to read, the target file, symbolic links and the branch name.
+ *
+ * @public
+ */
+export interface RepositoryCheck {
+  /**
+   * `false`: the repository was not checked. The GitOps provider offers no read-only preview, or, with a `refusal`, the
+   * Git provider did not answer.
+   */
+  checked: boolean;
+  /** What no read can tell, as gcp-core names it: `write_access`, `repository_rules`. */
+  notChecked: string[];
+  /** Why the change would be refused, or why nothing could be read. */
+  refusal?: string;
+}
 
 /**
  * Body of `POST /v1/projects/:projectId/exceptions`: one restricted API and the justification the catalog's
@@ -73,6 +109,29 @@ export type GitOpsTrackingStatus =
   | 'UNKNOWN'
   | 'DRY_RUN';
 
+/**
+ * What became of the auto-merge of a change request (#34), when `gitops.autoMergeAllowedTier` is on. It is what was
+ * known when the request was opened; `status` says whether it is merged. `enabled`: the forge accepted to merge it
+ * once its own rules are met. `already_set`, `already_merged`: somebody else had done it. `unknown`, `not_confirmed`:
+ * it may or may not merge. `unsupported_or_blocked`: the forge did not set it. `not_allowed`: the operator's switch in
+ * gcp-core is off for the environment. `not_requested`: the change does not qualify.
+ *
+ * @public
+ */
+export const AUTO_MERGE_STATUSES = [
+  'enabled',
+  'already_set',
+  'already_merged',
+  'unknown',
+  'unsupported_or_blocked',
+  'not_allowed',
+  'not_requested',
+  'not_confirmed',
+] as const;
+
+/** @public */
+export type AutoMergeStatus = (typeof AUTO_MERGE_STATUSES)[number];
+
 /** A self-service batch or an exception request, as the REST API returns it. @public */
 export interface ChangeRequestView {
   id: string;
@@ -90,6 +149,8 @@ export interface ChangeRequestView {
   /** Merge or pull request id at the provider (MR iid, PR number). */
   mrId?: string;
   mrUrl?: string;
+  /** Absent when auto-merge is switched off, in shadow mode and on requests opened before it existed. */
+  autoMerge?: AutoMergeStatus;
   pipelineUrl?: string;
   itsmTicketKey?: string;
   itsmTicketUrl?: string;
@@ -152,6 +213,11 @@ export type ProjectApisResponse =
       canToggle: boolean;
       catalogLoaded: boolean;
       rows: MergedApiRow[];
+      /**
+       * Present when `gitops.autoMergeAllowedTier` is on and writes are live. `possible`: a change of this project
+       * that only adds `allowed` APIs may be merged without a review.
+       */
+      autoMerge?: { possible: boolean };
     }
   | {
       status: 'unreadable';
@@ -164,6 +230,8 @@ export type ProjectApisResponse =
 export interface ChangeSubmitResponse {
   request: ChangeRequestView;
   diff: ToggleBatchDiff;
+  /** In shadow mode: what the dry run could check in the Git repository. */
+  repositoryCheck?: RepositoryCheck;
 }
 
 /** `POST /v1/projects/:projectId/exceptions`. @public */

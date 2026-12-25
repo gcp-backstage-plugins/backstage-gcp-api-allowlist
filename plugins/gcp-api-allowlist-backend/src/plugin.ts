@@ -38,6 +38,8 @@ import {
 import { createHistoryTracker } from './changes/history';
 import { createDatabaseLedger } from './changes/ledger';
 import { createExceptionRequester } from './changes/requestException';
+import { AutoMergeScope, scopeRefusal } from './changes/autoMerge';
+import { hasOwnFile, suspectProjectKeys } from './changes/projectFiles';
 import { ChangeLock, createChangeSubmitter } from './changes/submitChanges';
 import { changeSubmitterSettings, readAllowlistConfig } from './config';
 import { runLockedJob } from './database/jobs';
@@ -117,6 +119,15 @@ export const gcpApiAllowlistPlugin = createBackendPlugin({
             `${GCP_API_ALLOWLIST_CONFIG_ROOT} is not configured: the plugin starts and does nothing until the section exists`,
           );
           return;
+        }
+
+        const suspects = suspectProjectKeys(settings.gitops.projectFiles ?? {});
+        if (suspects.length > 0) {
+          logger.warn(
+            `${GCP_API_ALLOWLIST_CONFIG_ROOT}.gitops.projectFiles: not a project id, so the entry is likely never used: ${suspects
+              .map(key => JSON.stringify(key))
+              .join(', ')}`,
+          );
         }
 
         const shadowMode =
@@ -287,12 +298,39 @@ export const gcpApiAllowlistPlugin = createBackendPlugin({
           settings,
           shadowMode,
         );
-        if (settings.gitops.autoMergeAllowedTier) {
-          // gcp-core's GitOpsChangeRequestInput has no auto-merge option at the pinned commit (docs/DECISIONS.md, the
-          // LOT-002 auto-merge decision): merge requests are left for the normal review.
-          logger.warn(
-            `${GCP_API_ALLOWLIST_CONFIG_ROOT}.gitops.autoMergeAllowedTier is not supported yet: merge requests are left for review`,
-          );
+        // #34: this plugin's switch, then gcp-core's per environment (`gcpCore.gitops.autoMerge.environments`).
+        const autoMergeOn = settings.gitops.autoMergeAllowedTier && !shadowMode;
+        const builtInPatcher = !customPatchers.has(patcherId);
+        const autoMergeEnvironments =
+          deps.gcpCore.settings.gitopsAutoMergeEnvironments ?? [];
+        const projectFiles = new Map(
+          Object.entries(settings.gitops.projectFiles ?? {}),
+        );
+        const autoMergeScope: AutoMergeScope = {
+          builtInPatcher,
+          checkedProvider: () => gitops.honoursExpectedVersions === true,
+          environments: autoMergeEnvironments,
+          ownFile: projectId =>
+            hasOwnFile(
+              projectFiles,
+              settings.gitops.filePathTemplate,
+              projectId,
+            ),
+        };
+        if (autoMergeOn) {
+          if (!builtInPatcher) {
+            logger.warn(
+              `${GCP_API_ALLOWLIST_CONFIG_ROOT}.gitops.autoMergeAllowedTier has no effect: it needs a built-in patcher`,
+            );
+          } else if (!autoMergeScope.checkedProvider()) {
+            logger.warn(
+              `${GCP_API_ALLOWLIST_CONFIG_ROOT}.gitops.autoMergeAllowedTier has no effect: the GitOps provider does not say it honours expectedVersions`,
+            );
+          } else if (autoMergeEnvironments.length === 0) {
+            logger.warn(
+              `${GCP_API_ALLOWLIST_CONFIG_ROOT}.gitops.autoMergeAllowedTier has no effect: gcpCore.gitops.autoMerge.environments is empty`,
+            );
+          }
         }
         const submitter = submitterSettings
           ? createChangeSubmitter({
@@ -303,9 +341,17 @@ export const gcpApiAllowlistPlugin = createBackendPlugin({
               audit,
               logger,
               patcher,
+              // A custom patcher's message may quote the file: only a built-in one is passed to the user.
+              patchMessageIsSafe: !customPatchers.has(patcherId),
               lock,
               ledger,
-              settings: submitterSettings,
+              confirmCatalogs: () => catalogSync.confirm(),
+              settings: {
+                ...submitterSettings,
+                ...(settings.gitops.autoMergeAllowedTier
+                  ? { autoMerge: autoMergeScope }
+                  : {}),
+              },
             })
           : {
               submit: async () => {
@@ -314,6 +360,8 @@ export const gcpApiAllowlistPlugin = createBackendPlugin({
                   `${GCP_API_ALLOWLIST_CONFIG_ROOT}.gitops.targetRepoUrl is not configured`,
                 );
               },
+              // Nothing can be sent: nothing to announce.
+              preview: async () => ({}),
             };
 
         httpRouter.use(
@@ -347,6 +395,14 @@ export const gcpApiAllowlistPlugin = createBackendPlugin({
               logger,
             }).list,
             shadowMode,
+            ...(autoMergeOn
+              ? {
+                  autoMergePossible: (
+                    projectId: string,
+                    environment: string | undefined,
+                  ) => !scopeRefusal(autoMergeScope, projectId, environment),
+                }
+              : {}),
             catalog: () => catalogSync.current(),
             syncCatalog,
             refreshCatalog: () => catalogSync.refresh(),

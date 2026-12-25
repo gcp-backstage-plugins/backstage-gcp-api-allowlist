@@ -70,4 +70,26 @@ describe('call telemetry wrappers', () => {
       }),
     ]);
   });
+
+  it('forwards the read-only preview and the flag of the provider, and no preview where there is none', async () => {
+    const recorder = createInMemoryTelemetryRecorder();
+    const answer = { status: 'ready' as const, files: [], notChecked: [] };
+    const provider = {
+      ...createSimulatedGitOpsProvider({}),
+      honoursExpectedVersions: true,
+      previewChangeRequest: jest.fn(async () => answer),
+    };
+    const gitops = trackGitOps(provider, recorder, 'UX');
+    expect(gitops.honoursExpectedVersions).toBe(true);
+    await expect(gitops.previewChangeRequest!({} as never)).resolves.toBe(
+      answer,
+    );
+    expect(recorder.events).toEqual([
+      expect.objectContaining({ operation: 'previewChangeRequest' }),
+    ]);
+    const { previewChangeRequest: _, ...without } = provider;
+    expect(
+      trackGitOps(without, recorder, 'UX').previewChangeRequest,
+    ).toBeUndefined();
+  });
 });

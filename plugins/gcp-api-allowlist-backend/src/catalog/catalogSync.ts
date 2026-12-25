@@ -61,6 +61,19 @@ export function createCatalogSync(options: {
     restore,
 
     /**
+     * The catalogs a change must satisfy to be merged without a review (#34): the active one, and the source as it
+     * reads now, so that a tier lowered since the last sync counts at once. Undefined when either cannot be had.
+     * Nothing is stored.
+     */
+    async confirm(): Promise<LoadedCatalog[] | undefined> {
+      await this.refresh();
+      const active = snapshot.catalog;
+      if (!active) return undefined;
+      const read = loadCatalog((await options.source.read()).text);
+      return read.status === 'ok' ? [active, read.active!] : undefined;
+    },
+
+    /**
      * The sync job runs on one replica (global scheduled task, advisory lock): every other replica calls this before
      * serving a request and reloads the catalog when the shared state changed, so that a tier change applies
      * everywhere at once. One primary-key read when nothing changed.

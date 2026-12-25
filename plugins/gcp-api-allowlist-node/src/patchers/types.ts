@@ -18,6 +18,9 @@ export interface ApiChangePatchInput {
  * deterministic: the same input gives the same output, byte for byte. It throws a `PatchError` instead of writing
  * anything doubtful.
  *
+ * An entry of `gcpApiAllowlist.gitops.projectFiles` wins over `resolveTargetFilePath`: the backend calls it only for a
+ * project without an entry.
+ *
  * @public
  */
 export interface GcpApiGitOpsPatcher {
@@ -34,6 +37,6 @@ export interface GcpApiGitOpsPatcher {
 export interface BuiltInPatcherOptions {
   /** `filePathTemplate`, with `{projectId}` and `{environment}`. */
   filePathTemplate: string;
-  /** `variableName`: the tfvars variable, or the dotted key path for `yaml-list` and `json-list`. */
+  /** `variableName`: the list's name, or its dotted path (inside an object for `tfvars-list`). */
   variableName: string;
 }

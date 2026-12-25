@@ -40,10 +40,11 @@ export function createBuiltInPatcher(
       `no built-in patcher ${String(id)}`,
     );
   }
-  if (id === 'tfvars-list' && !HCL_IDENTIFIER.test(options.variableName)) {
+  const segments = options.variableName.split('.');
+  if (id === 'tfvars-list' && !segments.every(s => HCL_IDENTIFIER.test(s))) {
     throw new PatchError(
       'invalid-path',
-      'gitops.variableName must be an HCL identifier for tfvars-list',
+      'gitops.variableName must be an HCL identifier, or a dotted path of identifiers, for tfvars-list',
     );
   }
   return {

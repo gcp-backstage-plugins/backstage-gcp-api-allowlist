@@ -40,7 +40,7 @@ describe('ChangeHistory', () => {
     expect(cells.getByText('2026-12-06 10:00 UTC')).toBeInTheDocument();
     expect(cells.getByText('+compute.googleapis.com')).toBeInTheDocument();
     expect(cells.getByText('-dataflow.googleapis.com')).toBeInTheDocument();
-    expect(cells.getByRole('status')).toHaveTextContent('APPLIED');
+    expect(cells.getByRole('status')).toHaveTextContent('Applied');
     expect(cells.getByRole('link', { name: 'MR/PR' })).toHaveAttribute(
       'href',
       'https://git.example.com/infra/-/merge_requests/7',
@@ -89,7 +89,7 @@ describe('ChangeHistory', () => {
     const row = await screen.findByRole('row', { name: /dev@example.com/ });
     expect(within(row).queryByRole('link')).not.toBeInTheDocument();
     const status = within(row).getByRole('status');
-    expect(status).toHaveTextContent('UNKNOWN');
+    expect(status).toHaveTextContent('Status unknown');
     expect(status).toHaveAttribute('data-status', 'grey');
   });
 
@@ -108,7 +108,7 @@ describe('ChangeHistory', () => {
       }),
     );
     expect(await screen.findByRole('status')).toHaveTextContent(
-      'DRY RUN (nothing sent)',
+      'Dry run, nothing sent',
     );
   });
 
@@ -126,18 +126,20 @@ describe('ChangeHistory', () => {
         items: [historyItem({ status: 'APPLIED', gitopsStatus: 'APPLIED' })],
       });
     renderHistory(mockApi({ getHistory }));
-    expect(await screen.findByRole('status')).toHaveTextContent('MR_OPEN');
+    expect(await screen.findByRole('status')).toHaveTextContent(
+      'Merge request open',
+    );
 
     await act(async () => {
       jest.advanceTimersByTime(HISTORY_REFRESH_MS);
     });
     expect(await screen.findByRole('status')).toHaveTextContent(
-      'PIPELINE_RUNNING',
+      'Pipeline running',
     );
     await act(async () => {
       jest.advanceTimersByTime(HISTORY_REFRESH_MS);
     });
-    expect(await screen.findByRole('status')).toHaveTextContent('APPLIED');
+    expect(await screen.findByRole('status')).toHaveTextContent('Applied');
     expect(getHistory).toHaveBeenCalledTimes(3);
 
     await act(async () => {
@@ -153,7 +155,7 @@ describe('ChangeHistory', () => {
     }));
     renderHistory(mockApi({ getHistory }));
     expect(await screen.findByRole('status')).toHaveTextContent(
-      'MERGED (apply not observed yet)',
+      'Merged, not applied yet',
     );
 
     await act(async () => {
@@ -182,13 +184,17 @@ describe('ChangeHistory', () => {
         <ChangeHistory projectId={ID_A} onSettled={onSettled} />
       </TestApiProvider>,
     );
-    expect(await screen.findByRole('status')).toHaveTextContent('MR_OPEN');
+    expect(await screen.findByRole('status')).toHaveTextContent(
+      'Merge request open',
+    );
     expect(onSettled).not.toHaveBeenCalled();
 
     await act(async () => {
       jest.advanceTimersByTime(HISTORY_REFRESH_MS);
     });
-    expect(await screen.findByRole('status')).toHaveTextContent('MERGED');
+    expect(await screen.findByRole('status')).toHaveTextContent(
+      'Merged, not applied yet',
+    );
     expect(onSettled).toHaveBeenCalledTimes(1);
   });
 

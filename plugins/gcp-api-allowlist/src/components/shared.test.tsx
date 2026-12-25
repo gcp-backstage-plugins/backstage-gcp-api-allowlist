@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { ACCENT, Dialog } from './shared';
+import { AllowlistApiError } from '../api/AllowlistClient';
+import { ACCENT, Dialog, errorText } from './shared';
 
 function Harness() {
   const [open, setOpen] = useState(false);
@@ -75,4 +76,29 @@ describe('accent', () => {
   it('reads the override an adopter sets, named once', () => {
     expect(ACCENT).toBe('var(--gcp-suite-accent-gcp-api-allowlist, #1E8E3E)');
   });
+});
+
+describe('errorText', () => {
+  const refused = (details?: unknown) =>
+    new AllowlistApiError(
+      'CONFLICT',
+      'the IaC file cannot be patched',
+      409,
+      details as never,
+    );
+
+  it('adds why the backend says the file cannot be patched', () => {
+    expect(errorText(refused({ message: 'activate_apis is not a list' }))).toBe(
+      'the IaC file cannot be patched: activate_apis is not a list',
+    );
+  });
+
+  it.each([undefined, {}, { message: 7 }, { message: '' }, null])(
+    'keeps the message alone with details %j',
+    details => {
+      expect(errorText(refused(details))).toBe(
+        'the IaC file cannot be patched',
+      );
+    },
+  );
 });

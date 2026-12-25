@@ -47,4 +47,9 @@ Deviations from the spec that an agent proposes (each with its ADR and a `status
 bind until the operator accepts them; the accepted one moves to the table above as `in force`. Kept outside the
 table because `.harness/scripts/decisions-check.py` knows no `proposed` status.
 
-- None. `gitops.auto-merge` was decided by the operator on 2026-12-23 and moved to the table above.
+- `gitops.auto-merge-own-file` (#34, proposed 2026-12-24): a file may merge by itself only when the configuration says
+  it is the project's own: the project has its own `projectFiles` entry (which then means that the file belongs to this
+  project only), or an element of `filePathTemplate` holds `{projectId}` and no `{environment}` (and no element is `.` or `..`).
+- `gitops.auto-merge-announced` (#34, proposed 2026-12-24): auto-merge is asked only when the sender says the review
+  announced it (`autoMerge: true`); an API client that does not say so gets a request that waits for a review.
+- `gitops.auto-merge` itself was decided by the operator on 2026-12-23 (table above).
