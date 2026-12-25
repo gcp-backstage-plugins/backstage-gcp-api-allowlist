@@ -1,0 +1,81 @@
+# Changelog
+
+For adopters. There is no release yet: you install a commit of `master` (README › Install), so changes are listed by
+the date they reached `master` (UTC). Pending entries are in [changelog.d/](changelog.d/README.md).
+
+## 2026-12-25
+
+### Added
+
+- Auto-merge of change requests that only add `allowed` APIs, off by default, with a preview that says beforehand
+  whether a change may merge by itself, and CI jobs for the IaC repository that refuse a removal (#80).
+
+### Changed
+
+- A change is opened on the file the plugin read: if it moved meanwhile, nothing is opened and the user sends again
+  (#80).
+- A `branch-left` error gives the branch prefix and the project; `details` is `{ reason, branchPrefix, projectId }`
+  (#82).
+- Shared foundation `gcp-core` moved to commit `7f3f283` (#80).
+
+### Fixed
+
+- The removal job no longer refuses a YAML item added before an indented comment (#82).
+
+### To do when you upgrade
+
+- Move the `gcp-core` lines of your `resolutions` with the plugin's (#80).
+- A migration adds a column to `api_change_requests`. To go back to an older commit, follow
+  [Install from GitHub](HOW_TO_INTEGRATE.md#install-from-github) (#80).
+- If you had `gitops.autoMergeAllowedTier: true`, it now takes effect (shadow mode off, a built-in patcher) for the
+  environments listed in `gcpCore.gitops.autoMerge.environments`: read [Auto-merge](HOW_TO_INTEGRATE.md#auto-merge-optional) first (#80).
+- A GitOps provider of your own gives the file `version`, honours `expectedVersions` and declares it, else nothing is
+  merged by itself; it answers an existing branch with `CONFLICT` and `details.reason: 'branch_exists'` (#80).
+
+## 2026-12-24
+
+### Added
+
+- `gitops.projectFiles`: the IaC file of the projects whose file name differs from the template (#68).
+- `tfvars-list` edits a list inside an HCL object, with a dotted `gitops.variableName` (#76).
+- Install from GitHub, pinned to a commit (#69).
+
+### Changed
+
+- Screens drawn with Backstage UI (#65); aligned columns and plain-word statuses (#77).
+- A refused patch of a built-in patcher says why on the page (#79).
+
+### Fixed
+
+- `tfvars-list` with a plain name makes the exact edit or refuses the change (#78).
+
+### To do when you upgrade
+
+- Load `@backstage/ui/css/styles.css` once in `packages/app` ([Wire](HOW_TO_INTEGRATE.md#phase-5-wire)) (#65).
+- Some files a plain `gitops.variableName` accepted are now refused: check them against
+  [Phase 3](HOW_TO_INTEGRATE.md#phase-3-configure) (#78).
+- A `projectFiles` path with a placeholder other than `{projectId}` and `{environment}`, or a literal brace, stops
+  the start (#79).
+- `gcp-core` moved to `1c2392f`, which brings `ldapts`: a Yarn age gate may need it pre-approved
+  ([Install from GitHub](HOW_TO_INTEGRATE.md#install-from-github)) (#65).
+
+## 2026-12-22
+
+### To do when you upgrade
+
+- `gcp-core` 0.2.0: going live needs `gcpCore.shadowMode: false` as well as `gcpApiAllowlist.shadowMode: false`, and
+  an e-mail carried by more than one catalog `User` entity is refused (#59).
+
+## 2026-12-11
+
+### Fixed
+
+- A large batch no longer has its ITSM ticket cut in the middle of the API list (#46).
+- A user refused because of the format of their catalog e-mail now leaves a line in the backend log (#45).
+
+## 2026-12-09
+
+### Added
+
+- First version of the plugin: catalog contract and schema, switchboard page, batch changes as merge or pull
+  requests, exception requests, drift, shadow mode (#35).

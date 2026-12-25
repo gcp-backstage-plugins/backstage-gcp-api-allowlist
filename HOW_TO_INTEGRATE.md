@@ -182,7 +182,7 @@ Yarn clones the repository, installs it and builds each package, once per commit
 
 **Inputs**: an application on **Yarn 4** (what `@backstage/create-app` makes) and **Node `^24.15.0 || ^26.13.0`**;
 `git`, and access to `github.com` from the machines that install; `<sha>`, the full commit of this repository you
-install (a commit of `master`, or the one of the pull request you were asked to try).
+install: the one of [README › Install](README.md#install), or the one of the pull request you were asked to try.
 
 **Before you install**, in the adopter's application:
 
@@ -280,6 +280,7 @@ DELETE FROM api_allowlist_knex_migrations WHERE name = '20261207_002_change_requ
 
 **To move to a newer commit**: replace `<sha>` in every line above, copy the gcp-core lines of this repository's root
 `package.json` at the new commit (and give `gcp-core-backend` the same one), run `yarn install`; database migrations run when the backend starts.
+Read _To do when you upgrade_ in [CHANGELOG.md](CHANGELOG.md) for every date you pass.
 
 | What you see | What to do |
 | --- | --- |
