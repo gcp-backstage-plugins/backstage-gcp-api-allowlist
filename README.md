@@ -35,6 +35,32 @@ drift scan (LOT-003), KPIs and CSV exports (LOT-004). Read-only on Google Cloud,
 an API whitelist or whitelisting tool; this project says allowlist. Status: **pre-alpha, LOT-001 in review** (see
 [Progress](#progress)).
 
+## Install
+
+**Needs** Backstage 1.58 (1.57 with one more line), PostgreSQL, Yarn 4 and Node `^24.15.0 || ^26.13.0`. The packages
+come from GitHub (nothing is on npm yet), pinned to this commit, the one recommended today:
+
+```text
+c451d1e61ee4b50284bf1cb625c18736605cad5d
+```
+
+It is the `<sha>` of [Install from GitHub](HOW_TO_INTEGRATE.md#install-from-github); the whole playbook is
+[HOW_TO_INTEGRATE.md](HOW_TO_INTEGRATE.md). The plugin starts in **shadow mode**: it opens no change request until you switch it
+off.
+
+## What's new
+
+- **2026-12-25**: a change request that only adds `allowed` APIs can merge by itself, off by default
+  ([#80](https://github.com/gcp-backstage-plugins/backstage-gcp-api-allowlist/pull/80), [#82](https://github.com/gcp-backstage-plugins/backstage-gcp-api-allowlist/pull/82)).
+- **2026-12-24**: stricter and wider `tfvars-list` edits, including a list inside an object
+  ([#76](https://github.com/gcp-backstage-plugins/backstage-gcp-api-allowlist/pull/76), [#78](https://github.com/gcp-backstage-plugins/backstage-gcp-api-allowlist/pull/78)).
+- **2026-12-24**: the IaC file of a project can be named explicitly (`gitops.projectFiles`)
+  ([#68](https://github.com/gcp-backstage-plugins/backstage-gcp-api-allowlist/pull/68), [#79](https://github.com/gcp-backstage-plugins/backstage-gcp-api-allowlist/pull/79)).
+- **2026-12-24**: redrawn screens with plain-word statuses, and install from GitHub
+  ([#65](https://github.com/gcp-backstage-plugins/backstage-gcp-api-allowlist/pull/65), [#77](https://github.com/gcp-backstage-plugins/backstage-gcp-api-allowlist/pull/77), [#69](https://github.com/gcp-backstage-plugins/backstage-gcp-api-allowlist/pull/69)).
+
+All changes and what to do when you upgrade: [CHANGELOG.md](CHANGELOG.md).
+
 ## What it changes, concretely
 
 | Without it | With it |
@@ -116,25 +142,6 @@ Both diagrams are generated from code: [docs/diagrams/README.md](docs/diagrams/R
 <!-- harness:end progress -->
 
 States: ⚪ to do · 🔵 in progress · 🟠 in review · 🔴 blocked · 🟢 shipped.
-
-## Quick start
-
-**Not yet released**, nothing is published to npm. To try it in a Backstage app, install it from GitHub:
-[HOW_TO_INTEGRATE.md › Install from GitHub](HOW_TO_INTEGRATE.md#install-from-github).
-To work on the plugin itself (Node `^24.15.0 || ^26.13.0`; Yarn is the
-release committed in `.yarn/releases`):
-
-```bash
-git clone git@github.com:gcp-backstage-plugins/backstage-gcp-api-allowlist.git
-# or over HTTPS: git clone https://github.com/gcp-backstage-plugins/backstage-gcp-api-allowlist.git
-cd backstage-gcp-api-allowlist
-yarn install --immutable && yarn tsc && yarn lint && yarn test && yarn build
-bash scripts/local-check.sh        # the repository checks, the same as CI
-```
-
-No `yarn` launcher? Run `node .yarn/releases/yarn-4.13.0.cjs` in its place. To see how the plugin is configured,
-read [`templates/app-config.example.yaml`](templates/app-config.example.yaml); the catalog format is
-[`schemas/api-allowlist-catalog.schema.json`](schemas/api-allowlist-catalog.schema.json).
 
 ## Source map
 
