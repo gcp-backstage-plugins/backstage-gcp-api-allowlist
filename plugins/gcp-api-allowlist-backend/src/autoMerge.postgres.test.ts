@@ -478,6 +478,43 @@ describeWithPostgres('auto-merge of allowed-tier change requests (#34)', () => {
     );
   });
 
+  // As gcp-core's GitHub provider refuses a linked file, after the plugin read it through the link.
+  it('says that the file is a link, in the answer, the log and the audit, and no longer announces a merge', async () => {
+    const logger = mockServices.logger.mock();
+    logger.child.mockReturnValue(logger);
+    const a = await started({ logger });
+    a.forge.refuseOpen = new GcpCoreError(
+      'INVALID_REQUEST',
+      'projects/env-a/proj-a/apis.auto.tfvars is a symbolic link in infra/gcp',
+      { reason: 'symlink', paths: ['projects/env-a/proj-a/apis.auto.tfvars'] },
+    );
+
+    const res = await a.send(['alpha']);
+
+    const sentence =
+      'name the file it points to in gcpApiAllowlist.gitops.projectFiles';
+    expect(res.status).toBe(409);
+    expect(res.body.error.message).toContain(sentence);
+    expect(res.body.error.details).toEqual({ reason: 'iac-file-link' });
+    expect(JSON.stringify(res.body)).not.toContain('<redacted>');
+    expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining(sentence));
+    expect(
+      (await a.audit('gcp-api-allowlist.change.open')).at(-1)!.details,
+    ).toMatchObject({
+      outcome: 'failed',
+      reason: 'iac-file-link',
+      message: expect.stringContaining('name the file it points to'),
+    });
+    expect((await a.preview(['alpha'])).body.autoMerge).toEqual({
+      mayMerge: false,
+    });
+    // The file changed, as when the link is replaced: it is tried, and announced, again.
+    a.forge.content = `# replaced\n${a.forge.content}`;
+    expect((await a.preview(['alpha'])).body.autoMerge).toEqual({
+      mayMerge: true,
+    });
+  });
+
   it('does not ask when an API pulls in a restricted dependency', async () => {
     const a = await started();
     await notAsked(a, await a.send(['needsrestricted']), 'not-only-allowed');

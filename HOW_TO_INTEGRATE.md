@@ -55,6 +55,10 @@ service account, a permission, a repository or a ticket project. Never write a c
    - a change to a project whose file is mapped to another project is refused (`iac-file-shared`), nothing is written,
      and the backend log names both projects. The `{environment}` of another project's entry counts as any environment;
    - a mapped file that is missing or empty fails the change (`iac-file-missing`, `iac-file-empty`);
+   - **name the file itself, never a symbolic link to it**, here or through `filePathTemplate`: the built-in providers
+     of gcp-core change neither a link nor a file under a linked directory, and the change fails (`iac-file-link`).
+     Nothing tells it before the request is sent for real (the announcement may still say "may merge" the first time;
+     on GitLab a link may read as a file that cannot be patched);
    - an entry whose project id matches no project has no effect: check the spelling of each id. The backend warns at
      start about a key that no project id can be, but cannot tell that a well-formed id matches no project.
 5. **Git and pipeline**: which branch receives requests, whether the pipeline applies on merge, whether a change that
@@ -140,16 +144,21 @@ personal account.
 
 ### Token rights of the Git provider
 
-The token of gcp-core's GitOps provider (`gcpCore.gitops`) needs more than reading files, **in shadow mode already**:
-planning a change reads the head of the target branch, the files and the listing of their directories.
+The token of gcp-core's GitOps provider (`gcpCore.gitops`) needs more than reading files: planning a change reads the
+head of the target branch, the files and the listing of their directories.
 
 - **GitLab**: the scope `read_api`; `read_repository` is not enough
   ([access token scopes](https://docs.gitlab.com/security/tokens/access_token_scopes/)).
 - **GitHub**: the repository permissions **Contents: read** and **Metadata: read**
   ([fine-grained tokens](https://docs.github.com/en/rest/authentication/permissions-required-for-fine-grained-personal-access-tokens)).
 
-Without it a send fails instead of showing the dry run. To open change requests (shadow mode off): GitLab `api`;
-GitHub **Contents** and **Pull requests**: write. Same list in gcp-core's `HOW_TO_INTEGRATE.md`.
+To open change requests: GitLab `api`; GitHub **Contents** and **Pull requests**: write. Same list in gcp-core's
+`HOW_TO_INTEGRATE.md`.
+
+**Shadow mode does not test these rights.** A dry run reads the file and stops before gcp-core plans or writes anything,
+so a token that lacks one of them passes in shadow mode and fails at the first real send (`token-refused`,
+`repository-not-found`). The same holds for a linked file and for a repository rule on commit messages. Check the
+rights before switching shadow mode off.
 
 ## Phase 5. Wire
 
