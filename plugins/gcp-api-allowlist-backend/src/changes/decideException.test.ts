@@ -14,8 +14,8 @@ import { createMemoryChangeStore } from './memoryChanges';
 import { createChangeSubmitter } from './submitChanges';
 
 const REPO = 'infra/gcp';
-const PROJECT = 'proj-a';
-const FILE = `projects/dev/${PROJECT}/apis.auto.tfvars`;
+const ASKED = 'demo-payments-dev';
+const FILE = `projects/dev/${ASKED}/apis.auto.tfvars`;
 const TFVARS = 'activate_apis = [\n  "locked.googleapis.com",\n]\n';
 const SERVICE = 'restricted.googleapis.com';
 const ADMIN = 'admin@example.com';
@@ -50,7 +50,7 @@ async function setup(options: { file?: string } = {}) {
     },
   });
   const asked = await changes.create({
-    projectId: PROJECT,
+    projectId: ASKED,
     environment: 'dev',
     actorEmail: 'dev@example.com',
     kind: 'EXCEPTION',
