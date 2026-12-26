@@ -164,7 +164,6 @@ export const gcpApiAllowlistPlugin = createBackendPlugin({
           gitops: settings.simulated ? 'simulated' : deps.gcpCore.gitops.id,
           catalog: settings.catalog.source,
         };
-        let catalogSyncRef: ReturnType<typeof createCatalogSync> | undefined;
         const healthState = createHealthState();
         let database: DatabaseCheck = 'ok';
         let snapshot: () => Promise<CatalogSnapshot | undefined> = async () =>
@@ -199,8 +198,10 @@ export const gcpApiAllowlistPlugin = createBackendPlugin({
           knex,
           table: TELEMETRY_TABLE,
         });
+        // The catalog sync below needs the provider, and the simulated services need its catalog.
+        const loaded: { sync?: ReturnType<typeof createCatalogSync> } = {};
         const simulatedServices = createSimulatedCatalogServiceUsage(
-          () => catalogSyncRef?.current().catalog,
+          () => loaded.sync?.current().catalog,
         );
         const projectOf = projectOfPath(
           settings.gitops.filePathTemplate,
@@ -234,7 +235,7 @@ export const gcpApiAllowlistPlugin = createBackendPlugin({
           store: stores.catalog,
           logger,
         });
-        catalogSyncRef = catalogSync;
+        loaded.sync = catalogSync;
         await catalogSync.restore();
         // Another replica may have synced: read the shared version first (one primary-key read). A failed read is
         // reported as what is in memory.

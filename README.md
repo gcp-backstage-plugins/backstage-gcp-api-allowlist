@@ -85,6 +85,12 @@ request no longer blocks its APIs. Statuses are refreshed only when somebody ope
 30 s while it is open and a request is still moving): no background job refreshes them yet
 ([ADR 0007](docs/adr/0007-merged-change-request-status.md)).
 
+## Screens
+
+The page of a developer, with sample data (the plugin's simulated projects, shadow mode on):
+
+![The page: the projects of the user with their drift, then the APIs of one project by category, each with its tier, its state and what can be done](docs/screenshots/self-service.png)
+
 ## How it works
 
 ### An API change, step by step

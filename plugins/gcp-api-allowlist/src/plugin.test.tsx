@@ -57,7 +57,7 @@ describe('gcp-api-allowlist frontend plugin', () => {
 
   // An app that discovers the plugin builds its navigation entry from these; without them the page is not listed.
   it('names its navigation entry: a title and an icon', () => {
-    expect(gcpApiAllowlistPlugin.title).toBe('GCP API allowlist');
+    expect(gcpApiAllowlistPlugin.title).toBe('API allowlist');
     expect(isValidElement(gcpApiAllowlistPlugin.icon)).toBe(true);
   });
 });

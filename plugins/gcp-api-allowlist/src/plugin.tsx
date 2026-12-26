@@ -70,7 +70,8 @@ const icon = (
  */
 export const gcpApiAllowlistPlugin = createFrontendPlugin({
   pluginId: GCP_API_ALLOWLIST_PLUGIN_ID,
-  title: 'GCP API allowlist',
+  // Short enough for the sidebar of a new application.
+  title: 'API allowlist',
   icon,
   info: { packageJson: () => import('../package.json') },
   routes: { root: rootRouteRef },
