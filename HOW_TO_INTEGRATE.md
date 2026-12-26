@@ -171,7 +171,8 @@ then say that the repository was not checked, and `openChangeRequest` is not ask
 has the method answers for what it reads: gcp-core cannot prove that it writes nothing. With a simulated Git provider
 (no `gcpCore.gitops.provider`, or `gcpApiAllowlist.simulated: true`) nothing is tested: the answer, the page and the
 audit say "the Git provider is simulated, nothing was tested", with the key to set (`repositoryCheck.simulated`). Where
-the simulator holds no file, the request fails with `409` `details.reason: provider-simulated` and
+the simulator holds no file (gcp-core's own, and `projectFiles` entries with the plugin's), the request fails with
+`409` `details.reason: provider-simulated` and
 `details.simulated.configure`, in the answer and the audit. `details.reason` is an open list: an API client treats a
 value it does not know as a refusal. A dry run gives all its reads
 of the repository 30 seconds together, then fails with `forge-unavailable`: the project is locked no longer.
@@ -337,7 +338,7 @@ Read _To do when you upgrade_ in [CHANGELOG.md](CHANGELOG.md) for every date you
 | `yarn install`: `Packing … failed`, and in the log file Yarn names, `Node … does not satisfy …` | Install and build with a Node of the range above |
 | `yarn install`: `Packing … failed`, and in that log, `prepack-git: the build of … failed` | The errors are above that line; check the commit you pinned passed CI |
 
-**To try it without cloud access**: configure PostgreSQL (above), copy `schemas/examples/valid/catalog.minimal.yaml` of this repository to
+**To try it without cloud access**: configure PostgreSQL (above), copy `schemas/examples/valid/catalog.spec-example.yaml` of this repository to
 `examples/apis/allowlist.yaml` in your application, and configure:
 
 ```yaml
@@ -347,12 +348,18 @@ gcpApiAllowlist:
   catalog:
     source: local
     filePath: ../../examples/apis/allowlist.yaml # relative to packages/backend
+# Everybody reads the simulated projects: your address here may also change them (and nothing is sent).
+gcpCore:
+  accessResolver:
+    simulated:
+      adminPrincipals: [<your-e-mail>]
 ```
 
 The page is at `/gcp-api-allowlist` and lists simulated projects once the signed-in user's `User` entity has
 `spec.profile.email`; with guest sign-in, also set `auth.providers.guest.userEntityRef` to that entity (the guest of a
 new application is `user:default/guest` in `examples/org.yaml`, with no e-mail). The health route says `degraded`
-(`catalog: missing`) until the first catalog sync (Phase 6).
+(`catalog: missing`) until the first catalog sync (Phase 6). No Git repository is needed: a change is recorded as a
+dry run against an IaC file made up from the simulated services, and the page says that nothing was tested.
 
 **Outputs**: `yarn.lock` pins the commit. **Stop and ask the operator if**: the build machines cannot reach
 `github.com`, or company policy forbids dependencies built at install time.

@@ -19,7 +19,6 @@ import { GcpCoreError } from '@gcp-backstage/backstage-plugin-gcp-core-common';
 import {
   createDatabaseAuditLog,
   createDatabaseTelemetryRecorder,
-  createSimulatedGitOpsProvider,
   createSimulatedItsmHook,
   createUserIdentityResolver,
   ensureTelemetryTable,
@@ -57,6 +56,11 @@ import {
   trackServiceUsage,
 } from './health/telemetry';
 import { createProjectApiReader } from './projects/projectApis';
+import {
+  createSimulatedIacProvider,
+  projectOfPath,
+  simulatedIacFile,
+} from './projects/simulatedIac';
 import { createSimulatedCatalogServiceUsage } from './projects/simulatedServiceUsage';
 import { createApiRouter } from './router/router';
 
@@ -160,6 +164,7 @@ export const gcpApiAllowlistPlugin = createBackendPlugin({
           gitops: settings.simulated ? 'simulated' : deps.gcpCore.gitops.id,
           catalog: settings.catalog.source,
         };
+        let catalogSyncRef: ReturnType<typeof createCatalogSync> | undefined;
         const healthState = createHealthState();
         let database: DatabaseCheck = 'ok';
         let snapshot: () => Promise<CatalogSnapshot | undefined> = async () =>
@@ -194,8 +199,26 @@ export const gcpApiAllowlistPlugin = createBackendPlugin({
           knex,
           table: TELEMETRY_TABLE,
         });
+        const simulatedServices = createSimulatedCatalogServiceUsage(
+          () => catalogSyncRef?.current().catalog,
+        );
+        const projectOf = projectOfPath(
+          settings.gitops.filePathTemplate,
+          settings.gitops.projectFiles ?? {},
+        );
         const provider = settings.simulated
-          ? createSimulatedGitOpsProvider({ shadowMode })
+          ? createSimulatedIacProvider({
+              shadowMode,
+              fileOf: async path => {
+                const projectId = projectOf(path);
+                if (!projectId) return undefined;
+                return simulatedIacFile(
+                  settings.gitops.patcher,
+                  settings.gitops.variableName,
+                  await simulatedServices.listEnabledServices(projectId),
+                );
+              },
+            })
           : deps.gcpCore.gitops;
         const gitops = trackGitOps(provider, telemetry, 'UX');
         const itsm = settings.simulated
@@ -211,6 +234,7 @@ export const gcpApiAllowlistPlugin = createBackendPlugin({
           store: stores.catalog,
           logger,
         });
+        catalogSyncRef = catalogSync;
         await catalogSync.restore();
         // Another replica may have synced: read the shared version first (one primary-key read). A failed read is
         // reported as what is in memory.
@@ -253,9 +277,7 @@ export const gcpApiAllowlistPlugin = createBackendPlugin({
 
         const serviceUsage = trackServiceUsage(
           settings.simulated
-            ? createSimulatedCatalogServiceUsage(
-                () => catalogSync.current().catalog,
-              )
+            ? simulatedServices
             : deps.gcpCore.clients.serviceUsage,
           telemetry,
           'UX',

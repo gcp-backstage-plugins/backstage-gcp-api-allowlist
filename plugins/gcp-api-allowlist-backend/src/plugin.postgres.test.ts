@@ -385,3 +385,99 @@ describeWithPostgres(
     });
   },
 );
+
+describeWithPostgres(
+  'gcpApiAllowlistPlugin, simulated, with no Git settings',
+  () => {
+    // What the playbook proposes to try the screens without cloud access: a change can be sent, as a dry run.
+    it.each([
+      ['tfvars-list', 'activate_apis'],
+      ['tfvars-list', 'project.services'],
+      ['yaml-list', 'gcp.enabled_apis'],
+      ['json-list', 'gcp.enabled_apis'],
+    ])(
+      'records a dry run of a change, with %s and %s',
+      async (patcher, variableName) => {
+        const { knex, drop } = await createTestDatabase();
+        const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'allowlist-'));
+        const catalogFile = path.join(dir, 'catalog.yaml');
+        fs.writeFileSync(catalogFile, TEST_CATALOG_YAML);
+        try {
+          const { server } = await startTestBackend({
+            features: [
+              gcpApiAllowlistPlugin,
+              mockServices.database.factory({ knex }),
+              mockServices.permissions.factory({
+                result: AuthorizeResult.ALLOW,
+              }),
+              mockServices.httpAuth.factory({
+                defaultCredentials: mockCredentials.user('user:default/dev'),
+              }),
+              catalogServiceMock.factory({
+                entities: [
+                  {
+                    apiVersion: 'backstage.io/v1alpha1',
+                    kind: 'User',
+                    metadata: { name: 'dev', namespace: 'default' },
+                    spec: {
+                      profile: { email: 'dev@example.com' },
+                      memberOf: [],
+                    },
+                  },
+                ],
+              }),
+              mockServices.rootConfig.factory({
+                data: {
+                  gcpCore: {
+                    accessResolver: {
+                      simulated: { adminPrincipals: ['dev@example.com'] },
+                    },
+                  },
+                  gcpApiAllowlist: {
+                    simulated: true,
+                    catalog: { source: 'local', filePath: catalogFile },
+                    gitops: { patcher, variableName },
+                  },
+                },
+              }),
+            ],
+          });
+          const base = '/api/gcp-api-allowlist/v1';
+          await request(server).post(`${base}/super/catalog/sync`);
+          const projects = await request(server).get(`${base}/projects`);
+          const id = projects.body.items[0].projectId;
+          const rows = (
+            await request(server).get(`${base}/projects/${id}/apis`)
+          ).body.rows;
+          const row = rows.find(
+            (r: any) => r.service === 'allowed.googleapis.com',
+          );
+
+          const res = await request(server)
+            .post(`${base}/projects/${id}/changes`)
+            .send({
+              toggles: [
+                { service: row.service, enable: row.state !== 'ENABLED' },
+              ],
+            });
+
+          expect(res.body.error).toBeUndefined();
+          expect(res.status).toBe(201);
+          expect(res.body.request).toMatchObject({
+            status: 'REJECTED',
+            shadow: true,
+          });
+          const history = await request(server).get(
+            `${base}/projects/${id}/history`,
+          );
+          expect(history.body.items[0]).toMatchObject({
+            gitopsStatus: 'DRY_RUN',
+          });
+        } finally {
+          fs.rmSync(dir, { recursive: true, force: true });
+          await drop();
+        }
+      },
+    );
+  },
+);
