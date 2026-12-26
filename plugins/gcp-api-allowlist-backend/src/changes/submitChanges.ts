@@ -1063,9 +1063,12 @@ export function createChangeSubmitter(options: {
     // Never plan a patch from an empty base: a missing file, or an empty answer (a provider that could not return
     // the content), would write a list holding only this batch and drop every API the file enables today.
     if (before.trim() === '') {
-      const reason =
-        version === undefined ? 'iac-file-missing' : 'iac-file-empty';
       const simulated = simulatedGit();
+      // A simulator holds no file of yours: nobody looked for it, so it is not said missing, nor empty.
+      let reason = 'provider-simulated';
+      if (!simulated) {
+        reason = version === undefined ? 'iac-file-missing' : 'iac-file-empty';
+      }
       return fail(
         new GcpCoreError(
           'CONFLICT',
@@ -1075,6 +1078,7 @@ export function createChangeSubmitter(options: {
           {
             reason,
             file: path,
+            ...(simulated ? { simulated } : {}),
           },
         ),
         reason,

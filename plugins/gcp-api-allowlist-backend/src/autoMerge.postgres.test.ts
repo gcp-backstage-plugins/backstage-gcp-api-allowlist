@@ -1054,11 +1054,12 @@ describeWithPostgres('the repository check of gcp-core (#91)', () => {
     expect(res.status).toBe(409);
     expect(res.body.error).toMatchObject({
       message: NOTHING,
-      details: { reason: 'iac-file-missing' },
+      details: { reason: 'provider-simulated', simulated: { configure: SET } },
     });
     expect(
       (await app.audit('gcp-api-allowlist.change.failed')).at(-1)!.details,
     ).toMatchObject({
+      reason: 'provider-simulated',
       repositoryCheck: { checked: false, simulated: { configure: SET } },
     });
   });
