@@ -167,7 +167,10 @@ preview (`previewChangeRequest`) what the request would meet. It never opens a r
 
 The answer and the page say both. A GitOps provider of your own without `previewChangeRequest` cannot be checked: they
 then say that the repository was not checked, and `openChangeRequest` is not asked instead. A provider of your own that
-has the method answers for what it reads: gcp-core cannot prove that it writes nothing. A dry run gives all its reads
+has the method answers for what it reads: gcp-core cannot prove that it writes nothing. With a simulated Git provider
+(no `gcpCore.gitops.provider`, or `gcpApiAllowlist.simulated: true`) nothing is tested: the answer, the page and the
+audit say "the Git provider is simulated, nothing was tested", with the key to set, also where the simulator holds no
+file and the request fails with `iac-file-missing`. A dry run gives all its reads
 of the repository 30 seconds together, then fails with `forge-unavailable`: the project is locked no longer.
 
 `checked` is `true` only when the repository answered about this change: it would be written, or it would be refused

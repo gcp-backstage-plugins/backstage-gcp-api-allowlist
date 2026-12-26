@@ -162,7 +162,11 @@ describe('createChangeSubmitter when the forge does not answer', () => {
       const simulated = createSimulatedGitOpsProvider({
         files: { [REPO]: { [FILE]: TFVARS } },
       });
-      const gitops = { ...simulated, [method]: () => new Promise(() => {}) };
+      const gitops = {
+        ...simulated,
+        id: 'stand-in',
+        [method]: () => new Promise(() => {}),
+      };
       const { submitter, changes } = setup({
         gitops,
         shadowMode: true,
@@ -207,6 +211,7 @@ describe('createChangeSubmitter and the check of the repository', () => {
     const { submitter } = setup({
       gitops: {
         ...simulated,
+        id: 'stand-in',
         readFileVersion: async (...a) =>
           after(60, await simulated.readFileVersion(...a)),
         previewChangeRequest,
@@ -229,6 +234,7 @@ describe('createChangeSubmitter and the check of the repository', () => {
       files: { [REPO]: { [FILE]: TFVARS } },
     });
     const gitops = Object.assign(simulated, {
+      id: 'stand-in',
       // Read without a version, as some providers give it: only the content tells.
       readFileVersion: async () => ({
         content: TFVARS.replace('locked', 'compute'),

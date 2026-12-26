@@ -134,6 +134,8 @@ async function start(
     logger?: ReturnType<typeof mockServices.logger.mock>;
     /** An adopter's own composition of the gcp-core service. */
     compose?: (service: GcpCoreService) => GcpCoreService;
+    /** No `gcpCore.gitops.provider` and no provider of ours: gcp-core's own default, its simulator. */
+    noProvider?: boolean;
   } = {},
 ) {
   const { knex, drop } = await createTestDatabase();
@@ -214,7 +216,7 @@ async function start(
     gcpCore: {
       shadowMode: options.coreShadow ?? false,
       gitops: {
-        provider: 'gitlab',
+        ...(options.noProvider ? {} : { provider: 'gitlab' }),
         autoMerge: { environments: options.environments ?? ['env-a'] },
       },
     },
@@ -244,7 +246,7 @@ async function start(
         config,
         logger: mockServices.logger.mock(),
         overrides: {
-          gitops: provider,
+          ...(options.noProvider ? {} : { gitops: provider }),
           projects: {
             id: 'test',
             listUserProjects: async () => projects,
@@ -1041,6 +1043,46 @@ describeWithPostgres('the repository check of gcp-core (#91)', () => {
       expect(forge.open).not.toHaveBeenCalled();
     },
   );
+
+  const SET = 'gcpCore.gitops.provider (gitlab or github)';
+  const NOTHING = `the Git provider is simulated, nothing was tested: set ${SET}`;
+
+  it('says that nothing was tested with the default configuration, gcp-core simulator (#97)', async () => {
+    app = await start({ coreShadow: true, noProvider: true });
+    const res = await app.send(['alpha']);
+    // The simulator holds no file: not "the file is missing", which nothing has looked at.
+    expect(res.status).toBe(409);
+    expect(res.body.error).toMatchObject({
+      message: NOTHING,
+      details: { reason: 'iac-file-missing' },
+    });
+    expect(
+      (await app.audit('gcp-api-allowlist.change.failed')).at(-1)!.details,
+    ).toMatchObject({
+      repositoryCheck: { checked: false, simulated: { configure: SET } },
+    });
+  });
+
+  it('says so too when the simulator holds the file: not checked, in the answer and the audit (#97)', async () => {
+    const simulated = createSimulatedGitOpsProvider({
+      shadowMode: true,
+      files: {
+        'infra/gcp': { [`projects/env-a/${ID_A}/apis.auto.tfvars`]: CONTENT },
+      },
+    });
+    app = await start({ coreShadow: true, wrap: () => simulated });
+    const res = await app.send(['alpha']);
+    expect(res.status).toBe(201);
+    const check = {
+      checked: false,
+      notChecked: [],
+      simulated: { configure: SET },
+    };
+    expect(res.body.repositoryCheck).toEqual(check);
+    expect(
+      (await app.audit('gcp-api-allowlist.change.open')).at(-1)!.details,
+    ).toMatchObject({ outcome: 'shadow_skip', repositoryCheck: check });
+  });
 
   it('never calls openChangeRequest on a provider an adopter put into the service itself', async () => {
     const forge = github();
