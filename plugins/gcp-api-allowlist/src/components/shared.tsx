@@ -1,11 +1,14 @@
-import type { ReactNode } from 'react';
+import { ReactNode, useId } from 'react';
 import {
   Alert,
+  Box,
   Button,
   Dialog as BuiDialog,
   DialogBody,
   DialogFooter,
   DialogHeader,
+  Flex,
+  Text,
 } from '@backstage/ui';
 import {
   cssVar,
@@ -95,5 +98,73 @@ export function Dialog(props: {
       <DialogBody style={WRAPPED}>{props.children}</DialogBody>
       <DialogFooter>{props.actions}</DialogFooter>
     </BuiDialog>
+  );
+}
+
+/** A day, typed or picked: the browser's own date input, named by its label. */
+export function DateField(props: {
+  label: string;
+  value: string;
+  min?: string;
+  onChange: (day: string) => void;
+}) {
+  const id = useId();
+  return (
+    <Box>
+      <label htmlFor={id}>
+        <Text>{props.label}</Text>
+      </label>
+      <Box>
+        <input
+          id={id}
+          type="date"
+          value={props.value}
+          min={props.min}
+          onChange={event => props.onChange(event.target.value)}
+          style={{
+            font: 'inherit',
+            color: 'var(--bui-fg-primary)',
+            background: 'var(--bui-bg-neutral-1)',
+            border: '1px solid var(--bui-border-2)',
+            borderRadius: 'var(--bui-radius-2)',
+            padding: 'var(--bui-space-2)',
+            colorScheme: 'light dark',
+          }}
+        />
+      </Box>
+    </Box>
+  );
+}
+
+/** The pages of a table the server pages; nothing for a single page. */
+export function Pager(props: {
+  page: number;
+  total: number;
+  size: number;
+  things: string;
+  onPage: (page: number) => void;
+}) {
+  const pages = Math.max(1, Math.ceil(props.total / props.size));
+  if (pages <= 1) return null;
+  return (
+    <Flex gap="3" align="center" style={{ flexWrap: 'wrap' }}>
+      <Button
+        variant="secondary"
+        isDisabled={props.page <= 1}
+        onPress={() => props.onPage(props.page - 1)}
+      >
+        Previous page
+      </Button>
+      <Text>
+        Page {props.page} of {pages} ({props.total} {props.things})
+      </Text>
+      <Button
+        variant="secondary"
+        isDisabled={props.page >= pages}
+        onPress={() => props.onPage(props.page + 1)}
+      >
+        Next page
+      </Button>
+    </Flex>
   );
 }

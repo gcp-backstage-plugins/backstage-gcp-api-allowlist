@@ -2,6 +2,8 @@ import { createApiRef } from '@backstage/core-plugin-api';
 import {
   ApiErrorBody,
   ApproveException,
+  AuditFilter,
+  JournalResponse,
   approveExceptionSchema,
   ExceptionDecisionResponse,
   ExceptionQueueResponse,
@@ -45,6 +47,9 @@ export interface GcpApiAllowlistApi {
   getHistory(projectId: string): Promise<HistoryResponse>;
   /** What the user may do beyond their projects. */
   getMe(): Promise<MeResponse>;
+  listAudit(filter: AuditFilter & { page: number }): Promise<JournalResponse>;
+  /** The address of the CSV export of every entry that matches. */
+  auditCsvUrl(filter: AuditFilter): Promise<string>;
   listExceptions(query: {
     status: 'pending' | 'decided';
     project?: string;
@@ -189,6 +194,17 @@ export class GcpApiAllowlistClient implements GcpApiAllowlistApi {
     return this.decide(id, 'reject', rejectExceptionSchema.safeParse(body));
   }
 
+  listAudit(filter: AuditFilter & { page: number }): Promise<JournalResponse> {
+    return this.call(`/super/audit?${search(filter)}`);
+  }
+
+  async auditCsvUrl(filter: AuditFilter): Promise<string> {
+    const base = await this.deps.discoveryApi.getBaseUrl(
+      GCP_API_ALLOWLIST_PLUGIN_ID,
+    );
+    return `${base}/v1/super/audit.csv?${search(filter)}`;
+  }
+
   private decide(
     id: string,
     decision: 'approve' | 'reject',
@@ -232,6 +248,15 @@ export class GcpApiAllowlistClient implements GcpApiAllowlistApi {
       res.status,
     );
   }
+}
+
+/** The given filters only, as a query string. */
+function search(filter: Record<string, string | number | undefined>) {
+  return new URLSearchParams(
+    Object.entries(filter).flatMap(([key, value]) =>
+      value ? [[key, String(value)]] : [],
+    ),
+  ).toString();
 }
 
 function invalid(): Promise<never> {

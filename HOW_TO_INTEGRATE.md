@@ -378,6 +378,12 @@ access to the project in gcp-core. Give the permission to the administrators onl
   mode, where an approval is recorded as a dry run.
 - Proposed, pending a decision of the maintainer: nobody decides their own request.
 
+The **Audit log** section of the same view lists the journal, newest first and paged by the server: who did what to
+which project, the APIs, the outcome, the reason, the merge request and the ticket of the change it names. It filters
+by project, person and action (matched whole) and by day (UTC). **Export CSV** gives every matching line, safe to open
+in a spreadsheet, and is itself recorded (`gcp-api-allowlist.audit.export`). The journal is append-only and holds
+addresses and reasons: keep the permission to those who may read them.
+
 ## Phase 6. Verify
 
 1. `GET /api/gcp-api-allowlist/v1/health` answers `"status": "ok"`, with `shadowMode`, the `modes` in use and one code

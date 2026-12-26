@@ -26,7 +26,7 @@ import { gcpApiAllowlistApiRef } from '../api/AllowlistClient';
 import { statusLabel } from '../statusLabels';
 import { formatUtc } from './ChangeHistory';
 import { ApproveDialog, RejectDialog } from './DecisionDialogs';
-import { ErrorPanel, WRAPPED } from './shared';
+import { ErrorPanel, Pager, WRAPPED } from './shared';
 
 const PAGE_SIZE = 20;
 
@@ -69,7 +69,6 @@ export function ExceptionQueue(props: { email?: string }) {
     };
   }, [api, status, project, page, tick]);
 
-  const pages = Math.max(1, Math.ceil((queue?.total ?? 0) / PAGE_SIZE));
   const decided = (text: string) => {
     setDecision(undefined);
     setDone(text);
@@ -215,27 +214,13 @@ export function ExceptionQueue(props: { email?: string }) {
         </Text>
       )}
       {body}
-      {pages > 1 && (
-        <Flex gap="3" align="center" style={{ flexWrap: 'wrap' }}>
-          <Button
-            variant="secondary"
-            isDisabled={page <= 1}
-            onPress={() => setPage(p => p - 1)}
-          >
-            Previous page
-          </Button>
-          <Text>
-            Page {page} of {pages} ({queue?.total} requests)
-          </Text>
-          <Button
-            variant="secondary"
-            isDisabled={page >= pages}
-            onPress={() => setPage(p => p + 1)}
-          >
-            Next page
-          </Button>
-        </Flex>
-      )}
+      <Pager
+        page={page}
+        total={queue?.total ?? 0}
+        size={PAGE_SIZE}
+        things="requests"
+        onPage={setPage}
+      />
       {decision?.kind === 'approve' && (
         <ApproveDialog
           request={decision.request}

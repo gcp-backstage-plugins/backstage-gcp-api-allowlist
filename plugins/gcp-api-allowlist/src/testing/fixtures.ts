@@ -156,6 +156,8 @@ export function mockApi(
     getHistory: jest.fn(async () => ({ items: [] })),
     getMe: jest.fn(async () => ({ admin: false })),
     listExceptions: jest.fn(async () => ({ items: [], total: 0 })),
+    listAudit: jest.fn(async () => ({ items: [], total: 0, actions: [] })),
+    auditCsvUrl: jest.fn(async () => 'https://backstage.example.com/a.csv'),
     approveException: jest.fn(),
     rejectException: jest.fn(),
     ...overrides,

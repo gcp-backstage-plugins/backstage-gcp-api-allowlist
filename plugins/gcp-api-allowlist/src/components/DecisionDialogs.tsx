@@ -1,4 +1,4 @@
-import { useId, useState } from 'react';
+import { useState } from 'react';
 import { useApi } from '@backstage/core-plugin-api';
 import { Box, Button, Flex, Text, TextAreaField } from '@backstage/ui';
 import {
@@ -8,7 +8,7 @@ import {
 } from '@gcp-backstage/backstage-plugin-gcp-api-allowlist-common';
 import { gcpApiAllowlistApiRef } from '../api/AllowlistClient';
 import { repositoryCheckText } from './repositoryCheckText';
-import { Dialog, ErrorPanel } from './shared';
+import { DateField, Dialog, ErrorPanel } from './shared';
 
 interface DecisionProps {
   request: ChangeRequestView;
@@ -62,7 +62,6 @@ export function ApproveDialog(props: DecisionProps) {
   const api = useApi(gcpApiAllowlistApiRef);
   const { busy, error, send } = useDecision(props);
   const [lastDay, setLastDay] = useState('');
-  const id = useId();
   return (
     <Dialog
       title="Approve the exception"
@@ -95,27 +94,12 @@ export function ApproveDialog(props: DecisionProps) {
         <About request={props.request} />
         <Text as="p">A merge request that enables the API is opened.</Text>
         <Box>
-          <label htmlFor={id}>
-            <Text>Last day of the exception (optional, UTC)</Text>
-          </label>
-          <Box>
-            <input
-              id={id}
-              type="date"
-              value={lastDay}
-              min={new Date().toISOString().slice(0, 10)}
-              onChange={event => setLastDay(event.target.value)}
-              style={{
-                font: 'inherit',
-                color: 'var(--bui-fg-primary)',
-                background: 'var(--bui-bg-neutral-1)',
-                border: '1px solid var(--bui-border-2)',
-                borderRadius: 'var(--bui-radius-2)',
-                padding: 'var(--bui-space-2)',
-                colorScheme: 'light dark',
-              }}
-            />
-          </Box>
+          <DateField
+            label="Last day of the exception (optional, UTC)"
+            value={lastDay}
+            min={new Date().toISOString().slice(0, 10)}
+            onChange={setLastDay}
+          />
           <Text as="p" variant="body-small">
             After it, the API shows as drift if it is still enabled: nothing
             disables it by itself.

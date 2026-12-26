@@ -38,6 +38,7 @@ import { createHistoryTracker } from './changes/history';
 import { createDatabaseLedger } from './changes/ledger';
 import { createExceptionDecisions } from './changes/decideException';
 import { createExceptionRequester } from './changes/requestException';
+import { createJournal } from './changes/journal';
 import { AutoMergeScope, scopeRefusal } from './changes/autoMerge';
 import { hasOwnFile, suspectProjectKeys } from './changes/projectFiles';
 import { ChangeLock, createChangeSubmitter } from './changes/submitChanges';
@@ -400,6 +401,16 @@ export const gcpApiAllowlistPlugin = createBackendPlugin({
             }),
             reader,
             submitter,
+            journal: createJournal({
+              audit,
+              changes: stores.changes,
+              actions: async () =>
+                (
+                  await knex(AUDIT_LOG_TABLE)
+                    .distinct('action')
+                    .orderBy('action')
+                ).map(row => row.action as string),
+            }),
             decisions: createExceptionDecisions({
               changes: stores.changes,
               ledger,

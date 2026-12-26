@@ -9,6 +9,8 @@ import {
 } from '@backstage/plugin-permission-common';
 import {
   approveExceptionSchema,
+  auditExportSchema,
+  auditQuerySchema,
   changeBatchRequestSchema,
   exceptionQueueQuerySchema,
   MeResponse,
@@ -33,6 +35,7 @@ import type { ChangeSubmitter } from '../changes/submitChanges';
 import type { JobResult } from '../database/jobs';
 import { UnprocessableError } from '../changes/errors';
 import type { ExceptionDecisions } from '../changes/decideException';
+import type { Journal } from '../changes/journal';
 import type { ExceptionRequester } from '../changes/requestException';
 import {
   ProjectApiReader,
@@ -68,6 +71,8 @@ export function createApiRouter(options: {
   exceptions: ExceptionRequester;
   /** The administrator's side of the exception requests. */
   decisions?: ExceptionDecisions;
+  /** The audit log as the administrator reads it. */
+  journal?: Journal;
   history: (projectId: string, limit: number) => Promise<HistoryItem[]>;
   /** Effective shadow mode, shown to users as a dry-run banner. */
   shadowMode: boolean;
@@ -318,6 +323,42 @@ export function createApiRouter(options: {
           body.data,
         ),
       );
+    }),
+  );
+
+  router.get(
+    '/v1/super/audit',
+    handle(async (req, res) => {
+      await requireUser(req, gcpApiAllowlistAdminManagePermission);
+      const query = auditQuerySchema.safeParse(req.query);
+      if (!query.success) throw invalidRequest(query.error);
+      const { page, pageSize, ...filter } = query.data;
+      res.json(await options.journal!.list(filter, page, pageSize));
+    }),
+  );
+
+  router.get(
+    '/v1/super/audit.csv',
+    handle(async (req, res) => {
+      const admin = await requireUser(
+        req,
+        gcpApiAllowlistAdminManagePermission,
+      );
+      const query = auditExportSchema.safeParse(req.query);
+      if (!query.success) throw invalidRequest(query.error);
+      const { delimiter, ...filter } = query.data;
+      const lines: string[] = [];
+      for await (const line of options.journal!.csv(
+        admin.email,
+        filter,
+        delimiter,
+      )) {
+        lines.push(line);
+      }
+      res
+        .type('text/csv; charset=utf-8')
+        .attachment('api-allowlist-audit.csv')
+        .send(lines.join(''));
     }),
   );
 
