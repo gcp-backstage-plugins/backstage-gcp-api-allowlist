@@ -34,3 +34,4 @@ url-host  plugins/gcp-api-allowlist-node/src/patchers/hclPath.ts  github.com/has
 url-host  plugins/gcp-api-allowlist-node/src/patchers/yamlList.ts  eemeli.org  # official documentation of the `yaml` library (document API), cited by the yaml-list patcher
 url-host  plugins/gcp-api-allowlist-backend/src/database/migrations.ts  knexjs.org  # Knex official documentation (custom migration sources), cited by the migrations module
 url-host  .github/workflows/ci.yml  github.com/rhysd  # pinned actionlint release binary (GitHub Releases, sha256 verified), replaces the Docker Hub image
+url-host  scripts/trivy-coverage-check.py  trivy.dev  # Trivy official documentation, cited for the JSON report format

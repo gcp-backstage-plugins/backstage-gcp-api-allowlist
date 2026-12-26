@@ -640,7 +640,7 @@ describeWithPostgres('auto-merge of allowed-tier change requests (#34)', () => {
 
   it('undoes nothing that was merged between its reading and the opening, on the provider of gcp-core', async () => {
     const file = 'projects/env-a/proj-a/apis.auto.tfvars';
-    const merged = CONTENT.replace(']', '  "zulu.googleapis.com",\n]');
+    const merged = CONTENT.replace(']\n', '  "zulu.googleapis.com",\n]\n');
     const simulated = createSimulatedGitOpsProvider({
       files: { 'infra/gcp': { [file]: CONTENT } },
     });

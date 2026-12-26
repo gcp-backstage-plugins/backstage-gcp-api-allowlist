@@ -346,7 +346,7 @@ describe('inertBlockLengthBound', () => {
       '\n',
       '\u0001',
       '﻿',
-      '‮',
+      '\u202E',
       '｀', // fullwidth grave accent: a backtick once NFKC is applied
       '#1',
       '/x',
