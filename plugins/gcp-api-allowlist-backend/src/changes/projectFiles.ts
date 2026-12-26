@@ -81,6 +81,8 @@ function mayName(file: string, projectId: string, path: string): boolean {
       `${start}${i === 0 ? '([A-Za-z0-9._-]+)' : '\\1'}${part}`,
     first,
   );
+  // built from the operator-configured file map, every part escaped
+  // nosemgrep: javascript.lang.security.audit.detect-non-literal-regexp.detect-non-literal-regexp
   return new RegExp(`^${pattern}$`).test(path);
 }
 
