@@ -10,6 +10,9 @@ const UNTESTED: Record<string, string> = {
 
 /** What reading the Git repository said of a change, and what it could not test (#91). */
 export function repositoryCheckText(check: RepositoryCheck): string {
+  if (check.simulated) {
+    return `The Git provider is simulated, nothing was tested: set ${check.simulated.configure}.`;
+  }
   if (!check.checked && check.refusal) {
     return `The repository could not be checked: ${check.refusal}`;
   }

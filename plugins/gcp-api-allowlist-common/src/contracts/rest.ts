@@ -55,14 +55,16 @@ export interface ChangePreviewResponse {
  */
 export interface RepositoryCheck {
   /**
-   * `false`: the repository was not checked. The GitOps provider offers no read-only preview, or, with a `refusal`, the
-   * Git provider did not answer.
+   * `false`: the repository was not checked. The GitOps provider offers no read-only preview, is a simulator
+   * (`simulated`), or, with a `refusal`, the Git provider did not answer.
    */
   checked: boolean;
   /** What no read can tell, as gcp-core names it: `write_access`, `repository_rules`. */
   notChecked: string[];
   /** Why the change would be refused, or why nothing could be read. */
   refusal?: string;
+  /** The Git provider is a simulator, nothing was tested: the configuration to set. */
+  simulated?: { configure: string };
 }
 
 /**

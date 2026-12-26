@@ -359,7 +359,17 @@ describeWithPostgres(
 
         // The simulated provider holds no file: the audit log names the file that would have been patched.
         const mapped = await change('demo-payments-dev');
-        expect(mapped.body.error.details.reason).toBe('iac-file-missing');
+        // The plugin's own simulator: nothing was looked at, so not `iac-file-missing`, and both keys are named.
+        expect(mapped.body.error.details).toMatchObject({
+          reason: 'provider-simulated',
+          simulated: {
+            configure:
+              'gcpApiAllowlist.simulated: false, and gcpCore.gitops.provider (gitlab or github)',
+          },
+        });
+        expect(mapped.body.error.message).toBe(
+          'the Git provider is simulated, nothing was tested: set gcpApiAllowlist.simulated: false, and gcpCore.gitops.provider (gitlab or github)',
+        );
         expect(JSON.stringify(await knex(AUDIT_LOG_TABLE).select())).toContain(
           'projects/dev/demo-search-dev/apis.auto.tfvars',
         );

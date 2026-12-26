@@ -54,7 +54,8 @@ service account, a permission, a repository or a ticket project. Never write a c
      ([Auto-merge](#auto-merge-optional)), so never list a file that other projects use;
    - a change to a project whose file is mapped to another project is refused (`iac-file-shared`), nothing is written,
      and the backend log names both projects. The `{environment}` of another project's entry counts as any environment;
-   - a mapped file that is missing or empty fails the change (`iac-file-missing`, `iac-file-empty`);
+   - a mapped file that is missing or empty fails the change (`iac-file-missing`, `iac-file-empty`; with a simulated
+     Git provider `provider-simulated`, since nothing was looked at);
    - **name the file itself, never a symbolic link to it**, here or through `filePathTemplate`: the built-in providers
      of gcp-core change neither a link nor a file under a linked directory, and the change fails (`iac-file-link`).
      Name the file it points to **only if no other project uses that file**: an entry makes the file the project's own,
@@ -167,7 +168,12 @@ preview (`previewChangeRequest`) what the request would meet. It never opens a r
 
 The answer and the page say both. A GitOps provider of your own without `previewChangeRequest` cannot be checked: they
 then say that the repository was not checked, and `openChangeRequest` is not asked instead. A provider of your own that
-has the method answers for what it reads: gcp-core cannot prove that it writes nothing. A dry run gives all its reads
+has the method answers for what it reads: gcp-core cannot prove that it writes nothing. With a simulated Git provider
+(no `gcpCore.gitops.provider`, or `gcpApiAllowlist.simulated: true`) nothing is tested: the answer, the page and the
+audit say "the Git provider is simulated, nothing was tested", with the key to set (`repositoryCheck.simulated`). Where
+the simulator holds no file, the request fails with `409` `details.reason: provider-simulated` and
+`details.simulated.configure`, in the answer and the audit. `details.reason` is an open list: an API client treats a
+value it does not know as a refusal. A dry run gives all its reads
 of the repository 30 seconds together, then fails with `forge-unavailable`: the project is locked no longer.
 
 `checked` is `true` only when the repository answered about this change: it would be written, or it would be refused

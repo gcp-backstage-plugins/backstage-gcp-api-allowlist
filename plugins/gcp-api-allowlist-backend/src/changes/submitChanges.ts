@@ -174,6 +174,8 @@ export interface ChangeSubmitterSettings {
   branchPrefix: string;
   /** `gcpApiAllowlist.shadowMode` OR `gcpCore.shadowMode`. */
   shadowMode: boolean;
+  /** `gcpApiAllowlist.simulated`: the Git provider is the plugin's own simulator. */
+  simulated?: boolean;
   /** `itsm.recordSelfServiceChanges`. */
   recordInItsm: boolean;
   /**
@@ -548,6 +550,19 @@ export function createChangeSubmitter(options: {
   };
   type Read = ReturnType<typeof deadline>;
 
+  /** Set when the Git provider is a simulator (gcp-core's default, or ours): nothing of a repository is read (#97). */
+  const simulatedGit = () => {
+    if (options.gitops.id !== 'simulated') return undefined;
+    const real = 'gcpCore.gitops.provider (gitlab or github)';
+    return {
+      configure: settings.simulated
+        ? `gcpApiAllowlist.simulated: false, and ${real}`
+        : real,
+    };
+  };
+  const nothingTested = (simulated: { configure: string }) =>
+    `the Git provider is simulated, nothing was tested: set ${simulated.configure}`;
+
   /**
    * What gcp-core's read-only preview says of the request `openChangeRequest` would be given: it writes nothing,
    * whatever the shadow switches say and however the service was composed. A provider without it leaves the
@@ -560,6 +575,11 @@ export function createChangeSubmitter(options: {
     input: (attempt: number) => OpenInput,
   ): Promise<{ check: RepositoryCheck; error?: GcpCoreError }> {
     const { gitops } = options;
+    const simulated = simulatedGit();
+    if (simulated) {
+      // A simulator answers for a repository nobody has read.
+      return { check: { checked: false, notChecked: [], simulated } };
+    }
     if (!gitops.previewChangeRequest) {
       return { check: { checked: false, notChecked: [] } };
     }
@@ -1043,19 +1063,37 @@ export function createChangeSubmitter(options: {
     // Never plan a patch from an empty base: a missing file, or an empty answer (a provider that could not return
     // the content), would write a list holding only this batch and drop every API the file enables today.
     if (before.trim() === '') {
-      const reason =
-        version === undefined ? 'iac-file-missing' : 'iac-file-empty';
+      const simulated = simulatedGit();
+      // A simulator holds no file of yours: nobody looked for it, so it is not said missing, nor empty.
+      let reason = 'provider-simulated';
+      if (!simulated) {
+        reason = version === undefined ? 'iac-file-missing' : 'iac-file-empty';
+      }
       return fail(
         new GcpCoreError(
           'CONFLICT',
-          'the IaC file of the project cannot be patched',
+          simulated
+            ? nothingTested(simulated)
+            : 'the IaC file of the project cannot be patched',
           {
             reason,
             file: path,
+            ...(simulated ? { simulated } : {}),
           },
         ),
         reason,
-        { file: path },
+        {
+          file: path,
+          ...(simulated
+            ? {
+                repositoryCheck: {
+                  checked: false,
+                  notChecked: [],
+                  simulated,
+                },
+              }
+            : {}),
+        },
       );
     }
 
