@@ -14,11 +14,11 @@ import { createMemoryChangeStore } from './memoryChanges';
 import { createChangeSubmitter } from './submitChanges';
 
 const REPO = 'infra/gcp';
-const FILE = 'projects/dev/proj-a/apis.auto.tfvars';
+const PROJECT = 'proj-a';
+const FILE = `projects/dev/${PROJECT}/apis.auto.tfvars`;
 const TFVARS = 'activate_apis = [\n  "locked.googleapis.com",\n]\n';
 const SERVICE = 'restricted.googleapis.com';
 const ADMIN = 'admin@example.com';
-const PROJECT = 'proj-a';
 
 async function setup(options: { file?: string } = {}) {
   const changes = createMemoryChangeStore();
