@@ -143,6 +143,7 @@ export function changeSubmitterSettings(
     targetBranch: settings.gitops.targetBranch,
     branchPrefix: settings.gitops.branchPrefix,
     shadowMode,
+    ...(settings.simulated ? { simulated: true } : {}),
     recordInItsm: settings.itsm.recordSelfServiceChanges,
     ...(pageUrl ? { requestPageUrl: pageUrl } : {}),
     ...(projectFiles.length > 0 ? { projectFiles: new Map(projectFiles) } : {}),

@@ -58,6 +58,18 @@ describe('the repository check', () => {
     expect(last).toHaveTextContent('The repository was not checked');
   });
 
+  it('says after a dry run with a simulated provider that nothing was tested, and what to set (#97)', async () => {
+    const last = await dryRun({
+      ...UNCHECKED,
+      simulated: { configure: 'gcpCore.gitops.provider (gitlab or github)' },
+    });
+    expect(last).toHaveTextContent(
+      'The Git provider is simulated, nothing was tested: set gcpCore.gitops.provider (gitlab or github).',
+    );
+    expect(last).not.toHaveTextContent('was read');
+    expect(last).not.toHaveTextContent('read-only preview');
+  });
+
   it.each([
     [
       'the change would be refused',

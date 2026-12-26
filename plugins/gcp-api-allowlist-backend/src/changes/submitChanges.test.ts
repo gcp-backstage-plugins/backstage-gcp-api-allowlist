@@ -86,6 +86,8 @@ function setup(
         [REPO]: { [`projects/dev/${projectId}/apis.auto.tfvars`]: TFVARS },
       },
     });
+  // Here the in-memory provider stands for a real one: under its own id, the plugin would say nothing is tested (#97).
+  if (gitops.id === 'simulated') Object.assign(gitops, { id: 'stand-in' });
   const itsm = options.itsm ?? createSimulatedItsmHook();
   const projects = createSimulatedProjectAccessResolver({
     everyoneReads: false,
@@ -162,7 +164,10 @@ describe('createChangeSubmitter when the forge does not answer', () => {
       const simulated = createSimulatedGitOpsProvider({
         files: { [REPO]: { [FILE]: TFVARS } },
       });
-      const gitops = { ...simulated, [method]: () => new Promise(() => {}) };
+      const gitops = {
+        ...simulated,
+        [method]: () => new Promise(() => {}),
+      };
       const { submitter, changes } = setup({
         gitops,
         shadowMode: true,
