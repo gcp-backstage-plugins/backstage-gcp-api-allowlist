@@ -249,8 +249,18 @@ export function createApiRouter(options: {
   router.get(
     '/v1/me',
     handle(async (req, res) => {
-      const admin = await allowed(req, gcpApiAllowlistAdminManagePermission);
-      const body: MeResponse = { admin: admin.ok };
+      const { credentials, ok } = await allowed(
+        req,
+        gcpApiAllowlistAdminManagePermission,
+      );
+      const body: MeResponse = { admin: ok };
+      if (ok) {
+        // An administrator the catalog does not name still gets the views.
+        body.email = await options.identity.resolve(credentials).then(
+          identity => identity.email,
+          () => undefined,
+        );
+      }
       res.json(body);
     }),
   );

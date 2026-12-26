@@ -204,6 +204,11 @@ export function ChangeHistory(props: {
                   status={COLOUR[item.gitopsStatus] ?? 'grey'}
                   label={statusLabel(item.gitopsStatus)}
                 />
+                {item.kind === 'EXCEPTION' && item.decisionReason && (
+                  <Box style={{ ...WRAPPED, maxWidth: '20rem' }}>
+                    <Text>Rejected: {item.decisionReason}</Text>
+                  </Box>
+                )}
                 {autoMergeText(item) && (
                   <Box style={{ ...WRAPPED, maxWidth: '20rem' }}>
                     <Text>{autoMergeText(item)}</Text>

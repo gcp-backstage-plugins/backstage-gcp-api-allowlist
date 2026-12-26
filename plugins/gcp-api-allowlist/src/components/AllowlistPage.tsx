@@ -1,11 +1,20 @@
 import { useCallback, useEffect, useMemo, useState, ReactNode } from 'react';
 import { useApi } from '@backstage/core-plugin-api';
 import { useSearchParams } from 'react-router-dom';
-import { Alert, Box, Button, Flex, Link, Text } from '@backstage/ui';
+import {
+  Alert,
+  Box,
+  Button,
+  Flex,
+  Link,
+  Text,
+  ToggleButton,
+} from '@backstage/ui';
 import {
   ChangeRequestView,
   diffToggleBatch,
   MergedApiRow,
+  MeResponse,
   ProjectApisResponse,
   ProjectsResponse,
   RepositoryCheck,
@@ -14,6 +23,7 @@ import {
   AllowlistApiError,
   gcpApiAllowlistApiRef,
 } from '../api/AllowlistClient';
+import { AdminView } from './AdminView';
 import { autoMergeText } from './autoMergeText';
 import { BatchReviewDialog } from './BatchReviewDialog';
 import { ChangeHistory } from './ChangeHistory';
@@ -73,6 +83,23 @@ function LastChange(props: Sent) {
   );
 }
 
+/** What the user may do; nothing of the administration shows until the backend says so. */
+function useMe() {
+  const api = useApi(gcpApiAllowlistApiRef);
+  const [me, setMe] = useState<MeResponse>();
+  useEffect(() => {
+    let live = true;
+    api.getMe().then(
+      answer => live && setMe(answer),
+      () => undefined,
+    );
+    return () => {
+      live = false;
+    };
+  }, [api]);
+  return me;
+}
+
 function useProjects() {
   const api = useApi(gcpApiAllowlistApiRef);
   const [state, setState] = useState<{
@@ -127,6 +154,8 @@ function useProjectApis(projectId: string | undefined) {
 export function AllowlistPage() {
   const projects = useProjects();
   const [params, setParams] = useSearchParams();
+  const me = useMe();
+  const administering = Boolean(me?.admin) && params.get('view') === 'admin';
   const projectId = params.get('project') ?? undefined;
   const apis = useProjectApis(projectId);
   const [staged, setStaged] = useState<StagedToggles>({});
@@ -169,7 +198,9 @@ export function AllowlistPage() {
   };
 
   let body: ReactNode;
-  if (projects.error !== undefined) {
+  if (administering) {
+    body = <AdminView email={me?.email} />;
+  } else if (projects.error !== undefined) {
     const unreachable =
       !(projects.error instanceof AllowlistApiError) ||
       projects.error.code === 'UNAVAILABLE';
@@ -224,6 +255,26 @@ export function AllowlistPage() {
           <Text as="h1" variant="title-medium" weight="bold">
             GCP API allowlist
           </Text>
+          {me?.admin && (
+            <nav aria-label="Views">
+              <Flex gap="2" style={{ flexWrap: 'wrap' }}>
+                <ToggleButton
+                  isSelected={!administering}
+                  onChange={() =>
+                    setParams(projectId ? { project: projectId } : {})
+                  }
+                >
+                  My projects
+                </ToggleButton>
+                <ToggleButton
+                  isSelected={administering}
+                  onChange={() => setParams({ view: 'admin' })}
+                >
+                  Administration
+                </ToggleButton>
+              </Flex>
+            </nav>
+          )}
           {shadowMode && (
             <Alert
               status="warning"

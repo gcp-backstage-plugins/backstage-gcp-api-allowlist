@@ -245,6 +245,8 @@ export interface ExceptionSubmitResponse {
 export interface MeResponse {
   /** Holds `gcp.apiallowlist.admin.manage`. */
   admin: boolean;
+  /** For an administrator: their address, so that the page offers no decision on their own requests. */
+  email?: string;
 }
 
 /**

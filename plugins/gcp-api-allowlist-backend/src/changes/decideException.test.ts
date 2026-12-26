@@ -18,6 +18,7 @@ const FILE = 'projects/dev/proj-a/apis.auto.tfvars';
 const TFVARS = 'activate_apis = [\n  "locked.googleapis.com",\n]\n';
 const SERVICE = 'restricted.googleapis.com';
 const ADMIN = 'admin@example.com';
+const PROJECT = 'proj-a';
 
 async function setup(options: { file?: string } = {}) {
   const changes = createMemoryChangeStore();
@@ -49,7 +50,7 @@ async function setup(options: { file?: string } = {}) {
     },
   });
   const asked = await changes.create({
-    projectId: 'proj-a',
+    projectId: PROJECT,
     environment: 'dev',
     actorEmail: 'dev@example.com',
     kind: 'EXCEPTION',

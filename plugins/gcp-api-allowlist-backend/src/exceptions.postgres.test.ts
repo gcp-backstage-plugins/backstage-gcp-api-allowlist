@@ -120,7 +120,10 @@ describeWithPostgres('exception decisions (#21)', () => {
 
   it('says who is an administrator', async () => {
     const a = await started();
-    expect((await a.get('/me', ADMIN)).body).toEqual({ admin: true });
+    expect((await a.get('/me', ADMIN)).body).toEqual({
+      admin: true,
+      email: 'admin@example.com',
+    });
     expect((await a.get('/me', DEV)).body).toEqual({ admin: false });
   });
 

@@ -364,6 +364,20 @@ dry run against an IaC file made up from the simulated services, and the page sa
 **Outputs**: `yarn.lock` pins the commit. **Stop and ask the operator if**: the build machines cannot reach
 `github.com`, or company policy forbids dependencies built at install time.
 
+## Administration: exception requests
+
+A developer asks for a `restricted` API from their project; a holder of `gcp.apiallowlist.admin.manage` decides, from
+the **Administration** view of the same page (`?view=admin`). Nobody else sees the view, and the administrator needs no
+access to the project in gcp-core. Give the permission to the administrators only, in your permission policy.
+
+- **Approve**, with an optional last day: the plugin opens the merge request that enables the API (never merged by
+  itself), records the exception and the ITSM event (`itsm.recordExceptionDecisions`). After the last day nothing is
+  disabled: the API shows as drift if it is still enabled.
+- **Reject** needs a reason, which the requester reads in the history of the project.
+- The requester is told through gcp-core's notification provider (`gcpCore.notifications`); nothing is sent in shadow
+  mode, where an approval is recorded as a dry run.
+- Proposed, pending a decision of the maintainer: nobody decides their own request.
+
 ## Phase 6. Verify
 
 1. `GET /api/gcp-api-allowlist/v1/health` answers `"status": "ok"`, with `shadowMode`, the `modes` in use and one code
