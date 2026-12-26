@@ -33,6 +33,8 @@ const rowOf = (name: string) =>
 
 /** Picks an option of one of the filters. */
 function choose(label: string, option: string) {
+  // test: label is a literal of the test
+  // nosemgrep: javascript.lang.security.audit.detect-non-literal-regexp.detect-non-literal-regexp
   fireEvent.click(screen.getByRole('button', { name: new RegExp(label) }));
   fireEvent.click(screen.getByRole('option', { name: option }));
 }
