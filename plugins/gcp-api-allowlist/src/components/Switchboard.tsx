@@ -112,7 +112,12 @@ function Control(props: {
     return isEnabled(row) ? (
       <Text>No change here: ask the platform team.</Text>
     ) : (
-      <Text title={REASON_TEXT.forbidden}>Locked off</Text>
+      <>
+        <Text as="div">Locked off</Text>
+        <Text as="div" variant="body-small">
+          {REASON_TEXT.forbidden}
+        </Text>
+      </>
     );
   }
   if (row.tier === 'locked') {
@@ -123,7 +128,12 @@ function Control(props: {
           : 'No change here (platform baseline).'}
       </Text>
     ) : (
-      <Text title={REASON_TEXT.locked}>Locked on</Text>
+      <>
+        <Text as="div">Locked on</Text>
+        <Text as="div" variant="body-small">
+          {REASON_TEXT.locked}
+        </Text>
+      </>
     );
   }
   if (row.tier === 'uncataloged') {

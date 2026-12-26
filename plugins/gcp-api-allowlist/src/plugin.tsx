@@ -49,6 +49,19 @@ const allowlistPage = PageBlueprint.make({
   },
 });
 
+/** A checked list, drawn here so that the navigation entry costs no icon library. */
+const icon = (
+  <svg
+    viewBox="0 0 24 24"
+    width="1em"
+    height="1em"
+    fill="currentColor"
+    aria-hidden
+  >
+    <path d="M3.4 5 2 6.4l3 3L10 4.4 8.6 3 5 6.6 3.4 5ZM12 6h10v2H12V6Zm0 10h10v2H12v-2ZM3.4 15 2 16.4l3 3 5-5L8.6 13 5 16.6 3.4 15Z" />
+  </svg>
+);
+
 /**
  * Frontend plugin of the GCP API allowlist (new frontend system): the API client and the end-user page at
  * `/gcp-api-allowlist`.
@@ -57,6 +70,8 @@ const allowlistPage = PageBlueprint.make({
  */
 export const gcpApiAllowlistPlugin = createFrontendPlugin({
   pluginId: GCP_API_ALLOWLIST_PLUGIN_ID,
+  title: 'GCP API allowlist',
+  icon,
   info: { packageJson: () => import('../package.json') },
   routes: { root: rootRouteRef },
   extensions: [allowlistApi, allowlistPage],

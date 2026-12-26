@@ -145,17 +145,11 @@ describe('Switchboard', () => {
 
   it('locks a forbidden API off and a locked API on, with explanations', () => {
     renderBoard();
-    const forbidden = within(rowOf('Dataflow API')).getByText('Locked off');
-    expect(forbidden).toHaveAttribute(
-      'title',
-      expect.stringContaining('forbidden'),
+    expect(rowOf('Dataflow API')).toHaveTextContent(
+      /Locked off.*forbidden by the catalog/,
     );
-    const locked = within(rowOf('Cloud Resource Manager')).getByText(
-      'Locked on',
-    );
-    expect(locked).toHaveAttribute(
-      'title',
-      expect.stringContaining('platform baseline'),
+    expect(rowOf('Cloud Resource Manager')).toHaveTextContent(
+      /Locked on.*platform baseline/,
     );
     expect(
       screen.queryByRole('switch', { name: 'Dataflow API' }),
@@ -320,5 +314,26 @@ describe('Switchboard', () => {
     expect(
       within(rowOf('Compute Engine API')).getByRole('alert'),
     ).toHaveTextContent('High cost impact');
+  });
+
+  // A tooltip is read with a pointer only: the rule is said in text.
+  it.each([
+    [
+      'Dataflow API',
+      'Locked off',
+      'This API is forbidden by the catalog: it cannot be enabled.',
+    ],
+    [
+      'Cloud Resource Manager',
+      'Locked on',
+      'it is always enabled and cannot be disabled here.',
+    ],
+  ])('says in text why %s is %s', (name, _control, words) => {
+    renderBoard({
+      rows: rows({ enabled: ['cloudresourcemanager.googleapis.com'] }),
+    });
+    expect(
+      within(rowOf(name)).getByText(words, { exact: false }),
+    ).toBeVisible();
   });
 });

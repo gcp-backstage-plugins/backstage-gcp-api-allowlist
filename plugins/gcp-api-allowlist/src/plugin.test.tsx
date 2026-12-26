@@ -1,3 +1,4 @@
+import { isValidElement } from 'react';
 import { screen } from '@testing-library/react';
 import { renderTestApp } from '@backstage/frontend-test-utils';
 import { TestApiProvider, wrapInTestApp } from '@backstage/test-utils';
@@ -52,5 +53,11 @@ describe('gcp-api-allowlist frontend plugin', () => {
         name: new RegExp(PROJECT_A.displayName),
       }),
     ).toBeInTheDocument();
+  });
+
+  // An app that discovers the plugin builds its navigation entry from these; without them the page is not listed.
+  it('names its navigation entry: a title and an icon', () => {
+    expect(gcpApiAllowlistPlugin.title).toBe('GCP API allowlist');
+    expect(isValidElement(gcpApiAllowlistPlugin.icon)).toBe(true);
   });
 });
