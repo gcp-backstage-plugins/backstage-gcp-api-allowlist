@@ -1439,7 +1439,146 @@ export function createChangeSubmitter(options: {
     return ticket;
   }
 
-  return { submit, preview };
+  /**
+   * The change request of an approved exception (spec §4.3): the same file, patcher, check and shadow boundary as a
+   * self-service change, one API added, never merged by itself. The caller holds the project's lock and records the
+   * decision: nothing here writes a request row. `audit` takes what shadowWrite records.
+   */
+  async function openException(input: {
+    projectId: string;
+    environment: string | undefined;
+    requesterEmail: string;
+    adminEmail: string;
+    service: string;
+    audit: AuditLog;
+  }): Promise<{
+    outcome: 'opened' | 'dry-run' | 'already-enabled';
+    branch?: string;
+    mrId?: string;
+    mrUrl?: string;
+    repositoryCheck?: RepositoryCheck;
+  }> {
+    const { projectId, environment, service } = input;
+    const path = projectFile(projectId, environment);
+    const read = deadline();
+    let file: Awaited<ReturnType<GcpGitOpsProvider['readFileVersion']>>;
+    try {
+      file = await read(
+        options.gitops.readFileVersion(
+          settings.repository,
+          path,
+          settings.targetBranch,
+        ),
+      );
+    } catch (error) {
+      throw sanitizeProviderError(error, 'read-failed');
+    }
+    const before = file?.content ?? '';
+    if (before.trim() === '') {
+      throw new GcpCoreError(
+        'CONFLICT',
+        'the IaC file of the project cannot be patched',
+        { reason: file === undefined ? 'iac-file-missing' : 'iac-file-empty' },
+      );
+    }
+    let after: string;
+    try {
+      after = options.patcher.applyPatch({
+        projectId,
+        environment,
+        currentFileContent: before,
+        apisToEnable: [service],
+        apisToDisable: [],
+        actorEmail: input.requesterEmail,
+      });
+    } catch (error) {
+      if (error instanceof PatchError) {
+        throw new GcpCoreError('CONFLICT', 'the IaC file cannot be patched', {
+          reason: error.code,
+          ...(options.patchMessageIsSafe ? { message: error.message } : {}),
+        });
+      }
+      throw new GcpCoreError('INTERNAL', 'patch failed');
+    }
+    if (after === before) return { outcome: 'already-enabled' };
+
+    const diff: ToggleBatchDiff = {
+      ok: true,
+      apisToEnable: [service],
+      apisToDisable: [],
+      summary: '+1 / -0',
+      refusals: [],
+      noOps: [],
+      warnings: [],
+    };
+    const { firstAttempt, branchFor } = await branchNames(
+      projectId,
+      diff,
+      before,
+    );
+    let branch = branchFor(firstAttempt);
+    const openInput = (attempt: number): OpenInput => {
+      branch = branchFor(attempt);
+      return changeInput({
+        projectId,
+        actorEmail: input.requesterEmail,
+        environment,
+        diff,
+        path,
+        before,
+        after,
+        version: file?.version,
+        branch,
+        autoMerge: false,
+      });
+    };
+    let repositoryCheck: RepositoryCheck | undefined;
+    if (settings.shadowMode) {
+      const { check, error } = await checkRepository(
+        read,
+        projectId,
+        firstAttempt,
+        openInput,
+      );
+      if (error) throw error;
+      repositoryCheck = check;
+    }
+    const written = await shadowWrite({
+      shadowMode: settings.shadowMode,
+      logger: options.logger,
+      action: `${ACTION}.open`,
+      target: projectId,
+      actor: input.adminEmail,
+      audit: input.audit,
+      details: {
+        branch,
+        file: path,
+        apisToEnable: [service],
+        apisToDisable: [],
+        ...(settings.shadowMode
+          ? { fileChange: fileChangeSummary(before, after), repositoryCheck }
+          : {}),
+      },
+      write: () =>
+        openOnFreeBranch(projectId, firstAttempt, openInput, request =>
+          options.gitops.openChangeRequest(request),
+        ),
+    });
+    if (!written.executed || written.result.status === 'shadow_skip') {
+      return { outcome: 'dry-run', branch, repositoryCheck };
+    }
+    if (written.result.status !== 'opened') {
+      return { outcome: 'already-enabled' };
+    }
+    return {
+      outcome: 'opened',
+      branch,
+      mrId: written.result.changeRequest?.id,
+      mrUrl: written.result.changeRequest?.url || undefined,
+    };
+  }
+
+  return { submit, preview, openException };
 }
 
 export type ChangeSubmitter = ReturnType<typeof createChangeSubmitter>;

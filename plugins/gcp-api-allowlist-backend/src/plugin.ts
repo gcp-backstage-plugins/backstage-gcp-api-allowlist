@@ -36,6 +36,7 @@ import {
 } from './catalog/sources';
 import { createHistoryTracker } from './changes/history';
 import { createDatabaseLedger } from './changes/ledger';
+import { createExceptionDecisions } from './changes/decideException';
 import { createExceptionRequester } from './changes/requestException';
 import { AutoMergeScope, scopeRefusal } from './changes/autoMerge';
 import { hasOwnFile, suspectProjectKeys } from './changes/projectFiles';
@@ -399,6 +400,22 @@ export const gcpApiAllowlistPlugin = createBackendPlugin({
             }),
             reader,
             submitter,
+            decisions: createExceptionDecisions({
+              changes: stores.changes,
+              ledger,
+              audit,
+              lock,
+              ...('openException' in submitter ? { submitter } : {}),
+              catalog: () => catalogSync.current().catalog,
+              itsm,
+              recordInItsm: settings.itsm.recordExceptionDecisions,
+              notifications: deps.gcpCore.notifications,
+              ...(submitterSettings?.requestPageUrl
+                ? { pageUrl: submitterSettings.requestPageUrl }
+                : {}),
+              shadowMode,
+              logger,
+            }),
             exceptions: createExceptionRequester({
               reader,
               changes: stores.changes,

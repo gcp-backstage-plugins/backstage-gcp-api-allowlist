@@ -241,6 +241,56 @@ export interface ExceptionSubmitResponse {
   request: ChangeRequestView;
 }
 
+/** `GET /v1/me`: what the signed-in user may do beyond their projects. @public */
+export interface MeResponse {
+  /** Holds `gcp.apiallowlist.admin.manage`. */
+  admin: boolean;
+}
+
+/**
+ * `GET /v1/super/exceptions` (spec §4.3): the exception requests waiting for a decision, oldest first, or the decided
+ * ones, latest first.
+ *
+ * @public
+ */
+export const exceptionQueueQuerySchema = z.strictObject({
+  status: z.enum(['pending', 'decided']).default('pending'),
+  /** A part of the project id. */
+  project: z.string().trim().max(64).optional(),
+  page: z.coerce.number().int().min(1).max(100_000).default(1),
+  pageSize: z.coerce.number().int().min(1).max(100).default(20),
+});
+
+/** @public */
+export interface ExceptionQueueResponse {
+  items: ChangeRequestView[];
+  total: number;
+}
+
+/** Body of `POST /v1/super/exceptions/:id/approve`. @public */
+export const approveExceptionSchema = z.strictObject({
+  /** When the exception ends; none: it does not. */
+  expiresAt: z.iso.datetime().optional(),
+});
+
+/** @public */
+export type ApproveException = z.infer<typeof approveExceptionSchema>;
+
+/** Body of `POST /v1/super/exceptions/:id/reject`. @public */
+export const rejectExceptionSchema = z.strictObject({
+  reason: z.string().trim().min(1).max(MAX_REASON_LENGTH),
+});
+
+/** @public */
+export type RejectException = z.infer<typeof rejectExceptionSchema>;
+
+/** Answer of an approval or a rejection. @public */
+export interface ExceptionDecisionResponse {
+  request: ChangeRequestView;
+  /** An approval in shadow mode: what reading the Git repository said. */
+  repositoryCheck?: RepositoryCheck;
+}
+
 /** Error envelope of every route (SUITE §5). @public */
 export interface ApiErrorBody {
   error: { code: string; message: string; details?: Record<string, unknown> };

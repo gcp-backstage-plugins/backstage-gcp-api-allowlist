@@ -3,13 +3,15 @@ import {
   createDatabaseAuditLog,
 } from '@gcp-backstage/backstage-plugin-gcp-core-node';
 import type { Knex } from 'knex';
-import { createStores } from '../database/stores';
+import { createStores, Stores } from '../database/stores';
 import type { ChangeStore } from './submitChanges';
 
 /** The writes of one state change: the request rows and the audit entries that describe them. */
 export interface LedgerTransaction {
   changes: Pick<ChangeStore, 'create' | 'update'>;
   audit: Pick<AuditLog, 'append'>;
+  /** Absent from the in-memory twin unless given one. */
+  exceptions?: Pick<Stores['exceptions'], 'create'>;
 }
 
 /**
@@ -30,6 +32,7 @@ export function createDatabaseLedger(
       knex.transaction(trx =>
         fn({
           changes: createStores(trx).changes,
+          exceptions: createStores(trx).exceptions,
           audit: createDatabaseAuditLog({ knex: trx, table: auditTable }),
         }),
       ),
