@@ -5,31 +5,76 @@ import type { GcpGitOpsProvider } from '@gcp-backstage/backstage-plugin-gcp-core
 export const SIMULATED_REPO_URL =
   'https://git.example.com/example/infrastructure';
 
-const escaped = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+/** No IaC path of this plugin is longer: the comparison below is bounded by it. */
+const MAX_PATH = 1024;
+/** Longer than any Google Cloud project id (30 characters). */
+const MAX_PROJECT_ID = 63;
+const PROJECT_ID_CHARACTERS = 'abcdefghijklmnopqrstuvwxyz0123456789-';
+
+/**
+ * Whether `path` is `template`: `{environment}` stands for any run of characters without `/`, `{projectId}` for a
+ * project id, the same one wherever it appears. Plain string comparison, no expression built from the configuration.
+ * `project`: the id found, or `''` for a template that names none.
+ */
+function matchPath(template: string, path: string): string | undefined {
+  if (path.length > MAX_PATH) return undefined;
+  const parts = template
+    .split(/(\{projectId\}|\{environment\})/)
+    .filter(part => part !== '');
+  const failed = new Set<string>();
+
+  const from = (i: number, at: number, project: string): string | undefined => {
+    if (i === parts.length) return at === path.length ? project : undefined;
+    const part = parts[i];
+    const key = `${i} ${at} ${project}`;
+    if (failed.has(key)) return undefined;
+    const isProject = part === '{projectId}';
+    let found: string | undefined;
+    if (!(isProject && project === '') && part !== '{environment}') {
+      const text = isProject ? project : part;
+      if (path.startsWith(text, at)) {
+        found = from(i + 1, at + text.length, project);
+      }
+    } else {
+      let end = at;
+      while (
+        end < path.length &&
+        (isProject
+          ? end - at < MAX_PROJECT_ID &&
+            PROJECT_ID_CHARACTERS.includes(path[end])
+          : path[end] !== '/')
+      ) {
+        end++;
+      }
+      // Longest first. A fixed text that follows says where this part can end.
+      const next = parts[i + 1];
+      const fixed = next && !next.startsWith('{') ? next : undefined;
+      for (; end > at && found === undefined; end--) {
+        if (fixed !== undefined && !path.startsWith(fixed, end)) continue;
+        if (next === undefined && end !== path.length) break;
+        found = from(i + 1, end, isProject ? path.slice(at, end) : project);
+      }
+    }
+    if (found === undefined) failed.add(key);
+    return found;
+  };
+
+  return from(0, 0, '');
+}
 
 /** The project whose IaC file `path` is by the path template; none for a path of `gitops.projectFiles`. */
 export function projectOfPath(
   template: string,
   projectFiles: Record<string, string>,
 ) {
-  const anyEnvironment = (text: string) =>
-    escaped(text).replace(/\\\{environment\\\}/g, '[^/]+');
-  const listed = Object.entries(projectFiles).map(
-    ([project, path]) =>
-      new RegExp(
-        `^${anyEnvironment(path.replaceAll('{projectId}', project))}$`,
-      ),
-  );
-  const pattern = new RegExp(
-    `^${anyEnvironment(template)
-      .replace('\\{projectId\\}', '(?<project>[a-z0-9-]+)')
-      .replace(/\\\{projectId\\\}/g, '\\k<project>')}$`,
+  const listed = Object.entries(projectFiles).map(([project, file]) =>
+    file.replaceAll('{projectId}', project),
   );
   // A file named in `projectFiles` is one of yours: the simulator does not make it up.
   return (path: string) =>
-    listed.some(file => file.test(path))
+    listed.some(file => matchPath(file, path) !== undefined)
       ? undefined
-      : pattern.exec(path)?.groups?.project;
+      : matchPath(template, path) || undefined;
 }
 
 /** An IaC file that lists `services` at `variableName`, in the format of a built-in patcher. */
