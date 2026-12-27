@@ -1,7 +1,6 @@
 import type { ReactNode } from 'react';
 import {
   Alert,
-  Box,
   Button,
   DatePicker,
   Dialog as BuiDialog,
