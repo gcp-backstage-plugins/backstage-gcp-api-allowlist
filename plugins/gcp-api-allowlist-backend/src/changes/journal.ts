@@ -137,7 +137,16 @@ export function createJournal(options: {
       { header: 'Actor', key: 'actor' },
       { header: 'Action', key: 'action' },
       { header: 'Project', key: 'project' },
-      { header: 'APIs', key: (e: JournalEntry) => e.apis?.join(' ') },
+      {
+        header: 'APIs',
+        // In words: a cell that starts with `+` or `-` reads as a formula and would be quoted.
+        key: (e: JournalEntry) =>
+          e.apis
+            ?.map(
+              a => `${a.startsWith('+') ? 'enable' : 'disable'} ${a.slice(1)}`,
+            )
+            .join('; '),
+      },
       { header: 'Outcome', key: 'outcome' },
       {
         header: 'Dry run',
