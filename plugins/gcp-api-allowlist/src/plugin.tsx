@@ -41,7 +41,7 @@ const allowlistApi = ApiBlueprint.make({
 const allowlistPage = PageBlueprint.make({
   params: {
     path: GCP_API_ALLOWLIST_PATH,
-    title: 'GCP API allowlist',
+    title: 'API allowlist',
     routeRef: rootRouteRef,
     noHeader: true,
     loader: () =>

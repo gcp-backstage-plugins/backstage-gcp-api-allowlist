@@ -205,6 +205,8 @@ export interface ProjectsResponse {
   items: ProjectListItem[];
   /** Writes are recorded, not sent (SUITE §5): the UI shows a dry-run banner. */
   shadowMode: boolean;
+  /** The API states and the drift are made up by a simulator, whatever the projects: the UI says so. */
+  sampleData?: boolean;
 }
 
 /** `GET /v1/projects/:projectId/apis` (spec §6.2). @public */
@@ -215,6 +217,8 @@ export type ProjectApisResponse =
       canToggle: boolean;
       catalogLoaded: boolean;
       rows: MergedApiRow[];
+      /** As in {@link ProjectsResponse.sampleData}. */
+      sampleData?: boolean;
       /**
        * Present when `gitops.autoMergeAllowedTier` is on and writes are live. `possible`: a change of this project
        * that only adds `allowed` APIs may be merged without a review.

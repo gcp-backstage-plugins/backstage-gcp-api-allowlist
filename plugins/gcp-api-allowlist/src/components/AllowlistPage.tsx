@@ -275,6 +275,13 @@ export function AllowlistPage() {
               </Flex>
             </nav>
           )}
+          {projects.response?.sampleData && (
+            <Alert
+              status="warning"
+              icon
+              title="Sample data: the states of the APIs and the drift shown here are invented by a simulator, whatever the project."
+            />
+          )}
           {shadowMode && (
             <Alert
               status="warning"
