@@ -36,7 +36,7 @@ type Decision = { kind: 'approve' | 'reject'; request: ChangeRequestView };
  * The exception requests (spec §4.3): the ones waiting, oldest first, with their decisions, or the decided ones. The
  * server pages and filters them.
  */
-export function ExceptionQueue(props: { email?: string }) {
+export function ExceptionQueue(props: { email?: string; dryRun?: boolean }) {
   const api = useApi(gcpApiAllowlistApiRef);
   const [status, setStatus] = useState<'pending' | 'decided'>('pending');
   const [project, setProject] = useState('');
@@ -238,6 +238,7 @@ export function ExceptionQueue(props: { email?: string }) {
       )}
       {decision?.kind === 'approve' && (
         <ApproveDialog
+          dryRun={props.dryRun}
           request={decision.request}
           onDone={decided}
           onClose={() => setDecision(undefined)}

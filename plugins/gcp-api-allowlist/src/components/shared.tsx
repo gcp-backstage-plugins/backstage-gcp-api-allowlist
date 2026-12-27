@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import {
   Alert,
   Button,
+  DatePicker,
   Dialog as BuiDialog,
   DialogBody,
   DialogFooter,
@@ -95,5 +96,19 @@ export function Dialog(props: {
       <DialogBody style={WRAPPED}>{props.children}</DialogBody>
       <DialogFooter>{props.actions}</DialogFooter>
     </BuiDialog>
+  );
+}
+
+/** A day, typed or picked from a calendar, as `YYYY-MM-DD`; empty while incomplete. */
+export function DateField(props: {
+  label: string;
+  onChange: (day: string) => void;
+}) {
+  return (
+    <DatePicker
+      label={props.label}
+      granularity="day"
+      onChange={value => props.onChange(value ? value.toString() : '')}
+    />
   );
 }

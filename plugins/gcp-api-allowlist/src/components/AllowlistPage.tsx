@@ -199,7 +199,7 @@ export function AllowlistPage() {
 
   let body: ReactNode;
   if (administering) {
-    body = <AdminView email={me?.email} />;
+    body = <AdminView email={me?.email} dryRun={me?.dryRun} />;
   } else if (projects.error !== undefined) {
     const unreachable =
       !(projects.error instanceof AllowlistApiError) ||

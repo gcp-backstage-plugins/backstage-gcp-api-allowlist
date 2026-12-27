@@ -423,10 +423,12 @@ export const gcpApiAllowlistPlugin = createBackendPlugin({
               itsm,
               recordInItsm: settings.itsm.recordExceptionDecisions,
               notifications: deps.gcpCore.notifications,
+              enabledServices: projectId =>
+                serviceUsage.listEnabledServices(projectId),
               ...(submitterSettings?.requestPageUrl
                 ? { pageUrl: submitterSettings.requestPageUrl }
                 : {}),
-              shadowMode,
+              dryRun: shadowMode || sampleData,
               logger,
             }),
             exceptions: createExceptionRequester({

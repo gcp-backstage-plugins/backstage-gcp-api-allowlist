@@ -251,6 +251,8 @@ export interface MeResponse {
   admin: boolean;
   /** For an administrator: their address, so that the page offers no decision on their own requests. */
   email?: string;
+  /** For an administrator: a decision would be recorded and nothing sent (shadow mode or sample data). */
+  dryRun?: boolean;
 }
 
 /**

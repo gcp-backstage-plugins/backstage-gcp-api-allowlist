@@ -392,13 +392,21 @@ A developer asks for a `restricted` API from their project; a holder of `gcp.api
 the **Administration** view of the same page (`?view=admin`). Nobody else sees the view, and the administrator needs no
 access to the project in gcp-core. Give the permission to the administrators only, in your permission policy.
 
-- **Approve**, with an optional last day: the plugin opens the merge request that enables the API (never merged by
-  itself), records the exception and the ITSM event (`itsm.recordExceptionDecisions`). After the last day nothing is
-  disabled: the API shows as drift if it is still enabled.
+- **Approve**, with an optional last day: the plugin opens the merge request that enables the API (titled "approved
+  exception", naming the approver and the expiry, never merged by itself), records the exception and the ITSM event
+  (`itsm.recordExceptionDecisions`). **The expiry disables nothing**: after it, the API shows as drift if it is still
+  enabled.
+- In **shadow mode** (the plugin's or gcp-core's) or with **sample data**, an approval is recorded as a dry run: no
+  merge request, ticket or message, and **no exception becomes active**. It does not come back when you turn writes on:
+  the requester asks again.
+- If an approval fails after the merge request was opened, approve again: the same merge request is kept. If even its
+  address could not be saved, the approval is refused (`merge-request-exists`): merge or close the request of the
+  branch `…/exception-<project>-<request id>`, delete the branch, and approve again.
 - **Reject** needs a reason, which the requester reads in the history of the project.
 - The requester is told through gcp-core's notification provider (`gcpCore.notifications`); nothing is sent in shadow
-  mode, where an approval is recorded as a dry run.
-- Proposed, pending a decision of the maintainer: nobody decides their own request.
+  mode.
+- Proposed, pending a decision of the operator (`docs/DECISIONS.md`, `exceptions.self-approval`): nobody decides their
+  own request.
 
 ## Phase 6. Verify
 

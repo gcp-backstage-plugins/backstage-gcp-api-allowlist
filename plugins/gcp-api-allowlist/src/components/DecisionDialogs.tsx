@@ -1,4 +1,4 @@
-import { useId, useState } from 'react';
+import { useState } from 'react';
 import { useApi } from '@backstage/core-plugin-api';
 import { Box, Button, Flex, Text, TextAreaField } from '@backstage/ui';
 import {
@@ -8,10 +8,12 @@ import {
 } from '@gcp-backstage/backstage-plugin-gcp-api-allowlist-common';
 import { gcpApiAllowlistApiRef } from '../api/AllowlistClient';
 import { repositoryCheckText } from './repositoryCheckText';
-import { Dialog, ErrorPanel } from './shared';
+import { DateField, Dialog, ErrorPanel, WRAPPED } from './shared';
 
 interface DecisionProps {
   request: ChangeRequestView;
+  /** Shadow mode or sample data: nothing leaves the plugin. */
+  dryRun?: boolean;
   /** The sentence that says what happened. */
   onDone: (text: string) => void;
   onClose: () => void;
@@ -39,10 +41,15 @@ function useDecision(props: DecisionProps) {
 function About(props: { request: ChangeRequestView }) {
   const { request } = props;
   return (
-    <Text as="p">
-      <code>{request.apisToEnable.join(', ')}</code> on{' '}
-      <code>{request.projectId}</code>, asked by {request.actorEmail}.
-    </Text>
+    <Box style={WRAPPED}>
+      <Text as="p">
+        <code>{request.apisToEnable.join(', ')}</code> on{' '}
+        <code>{request.projectId}</code>, asked by {request.actorEmail}.
+      </Text>
+      <Text as="p" style={{ whiteSpace: 'pre-wrap' }}>
+        Justification: {request.justification}
+      </Text>
+    </Box>
   );
 }
 
@@ -52,9 +59,12 @@ function outcome({ request, repositoryCheck }: ExceptionDecisionResponse) {
       repositoryCheck ? ` ${repositoryCheckText(repositoryCheck)}` : ''
     }`;
   }
-  return request.status === 'MR_OPEN'
-    ? 'Approved: the merge request is open and waits for its review.'
-    : 'Approved: the file already enables this API, no merge request was needed.';
+  if (request.status === 'MR_OPEN') {
+    return 'Approved: the merge request is open and waits for its review.';
+  }
+  return request.status === 'APPLIED'
+    ? 'Approved: the project already has this API, no merge request was needed.'
+    : 'Approved: the file already lists this API, no merge request was needed; the project does not show it yet.';
 }
 
 /** Approval with an optional last day (spec §4.3); the merge request is then opened. */
@@ -62,7 +72,6 @@ export function ApproveDialog(props: DecisionProps) {
   const api = useApi(gcpApiAllowlistApiRef);
   const { busy, error, send } = useDecision(props);
   const [lastDay, setLastDay] = useState('');
-  const id = useId();
   return (
     <Dialog
       title="Approve the exception"
@@ -93,32 +102,19 @@ export function ApproveDialog(props: DecisionProps) {
     >
       <Flex direction="column" gap="2">
         <About request={props.request} />
-        <Text as="p">A merge request that enables the API is opened.</Text>
+        <Text as="p">
+          {props.dryRun
+            ? 'Shadow mode or sample data: the approval is recorded as a dry run. No merge request, ticket or message leaves, no exception becomes active, and the requester has to ask again once writes are on.'
+            : 'A merge request that enables the API is opened; it is not merged by itself.'}
+        </Text>
         <Box>
-          <label htmlFor={id}>
-            <Text>Last day of the exception (optional, UTC)</Text>
-          </label>
-          <Box>
-            <input
-              id={id}
-              type="date"
-              value={lastDay}
-              min={new Date().toISOString().slice(0, 10)}
-              onChange={event => setLastDay(event.target.value)}
-              style={{
-                font: 'inherit',
-                color: 'var(--bui-fg-primary)',
-                background: 'var(--bui-bg-neutral-1)',
-                border: '1px solid var(--bui-border-2)',
-                borderRadius: 'var(--bui-radius-2)',
-                padding: 'var(--bui-space-2)',
-                colorScheme: 'light dark',
-              }}
-            />
-          </Box>
+          <DateField
+            label="Last day of the exception (optional, UTC)"
+            onChange={setLastDay}
+          />
           <Text as="p" variant="body-small">
-            After it, the API shows as drift if it is still enabled: nothing
-            disables it by itself.
+            The expiry disables nothing by itself: after it, the API shows as
+            drift if it is still enabled.
           </Text>
         </Box>
         {error !== undefined && (

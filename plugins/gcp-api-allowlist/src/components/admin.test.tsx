@@ -79,24 +79,52 @@ describe('the administration view', () => {
     });
   });
 
-  it('approves with an optional last day', async () => {
+  it('approves with an optional last day, sent as the end of that day', async () => {
     const api = admin();
     open(api);
     fireEvent.click(
       within(await row()).getByRole('button', { name: /^Approve/ }),
     );
     const dialog = await screen.findByRole('dialog');
-    fireEvent.change(within(dialog).getByLabelText(/Last day/), {
-      target: { value: '2100-01-31' },
-    });
+    const date = within(dialog).getByRole('group', { name: /Last day/ });
+    // Each segment from empty: the arrow gives today's month, day and year.
+    for (const segment of within(date).getAllByRole('spinbutton')) {
+      fireEvent.keyDown(segment, { key: 'ArrowUp' });
+      fireEvent.keyUp(segment, { key: 'ArrowUp' });
+    }
     fireEvent.click(within(dialog).getByRole('button', { name: 'Approve' }));
     await waitFor(() =>
       expect(api.approveException).toHaveBeenCalledWith('7', {
-        expiresAt: '2100-01-31T23:59:59.000Z',
+        expiresAt: expect.stringMatching(/^\d{4}-\d\d-\d\dT23:59:59\.000Z$/),
       }),
     );
     await waitFor(() => expect(api.listExceptions).toHaveBeenCalledTimes(2));
   });
+
+  it.each([
+    [false, /A merge request that enables the API is opened/],
+    [true, /recorded as a dry run.*no exception becomes active.*ask again/],
+  ])(
+    'says what an approval will do (dry run: %s) and repeats the justification',
+    async (dryRun, words) => {
+      open(
+        admin({
+          getMe: jest.fn(async () => ({
+            admin: true,
+            email: 'admin@example.com',
+            dryRun,
+          })),
+        }),
+      );
+      fireEvent.click(
+        within(await row()).getByRole('button', { name: /^Approve/ }),
+      );
+      const dialog = await screen.findByRole('dialog');
+      expect(dialog).toHaveTextContent(words);
+      expect(dialog).toHaveTextContent('Forecasting model');
+      expect(dialog).toHaveTextContent(/disables nothing/);
+    },
+  );
 
   it('asks for a reason before rejecting', async () => {
     const api = admin();

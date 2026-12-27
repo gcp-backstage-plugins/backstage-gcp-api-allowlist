@@ -261,6 +261,7 @@ export function createApiRouter(options: {
       );
       const body: MeResponse = { admin: ok };
       if (ok) {
+        body.dryRun = options.shadowMode || Boolean(options.sampleData);
         // An administrator the catalog does not name still gets the views.
         body.email = await options.identity.resolve(credentials).then(
           identity => identity.email,
