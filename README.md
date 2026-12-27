@@ -95,6 +95,10 @@ The administrator's queue of exception requests (sample data):
 
 ![The Administration view: the waiting exception requests with their project, API, requester and justification, each with Approve and Reject](docs/screenshots/exception-queue.png)
 
+The audit log, filtered and exported as CSV (sample data):
+
+![The Audit log section of the Administration view: filters by project, person, action and day, then who did what to which project](docs/screenshots/audit-log.png)
+
 ## How it works
 
 ### An API change, step by step
