@@ -90,7 +90,7 @@ export function createJournal(options: {
     });
   }
 
-  async function list(
+  async function listPage(
     filter: AuditFilter,
     page: number,
     pageSize: number,
@@ -162,7 +162,7 @@ export function createJournal(options: {
     }
   }
 
-  return { list, csv };
+  return { list: listPage, csv };
 }
 
 export type Journal = ReturnType<typeof createJournal>;

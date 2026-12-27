@@ -9,19 +9,21 @@ import { AllowlistPage } from './AllowlistPage';
 
 jest.setTimeout(20_000);
 
+const ASKED = 'demo-payments-dev';
+
 const entry = {
   id: 3,
   occurredAt: '2026-12-06T10:00:00.000Z',
   actor: 'dev@example.com',
   action: 'gcp-api-allowlist.change.open',
-  project: 'proj-a',
+  project: ASKED,
   dryRun: false,
   apis: ['+bigquery.googleapis.com'],
   outcome: 'executed',
   reason: 'Quarterly report',
   mrUrl: 'https://git.example.com/mr/1',
   ticketKey: 'OPS-1',
-  ticketUrl: 'javascript:alert(1)',
+  ticketUrl: 'http://tickets.example.com/OPS-1',
 };
 
 const admin = (over: Parameters<typeof mockApi>[0] = {}) =>
@@ -59,7 +61,7 @@ describe('the audit log', () => {
       '[role="row"]',
     ) as HTMLElement;
     expect(row).toHaveTextContent('change.open');
-    expect(row).toHaveTextContent('proj-a');
+    expect(row).toHaveTextContent(ASKED);
     expect(row).toHaveTextContent('+bigquery.googleapis.com');
     expect(row).toHaveTextContent('Quarterly report');
     expect(screen.getByRole('link', { name: 'MR/PR' })).toHaveAttribute(
@@ -87,7 +89,7 @@ describe('the audit log', () => {
     open(api);
     await screen.findByText('dev@example.com');
     fireEvent.change(screen.getByRole('searchbox', { name: 'Project' }), {
-      target: { value: 'proj-a' },
+      target: { value: ASKED },
     });
     fireEvent.change(screen.getByRole('searchbox', { name: 'Person' }), {
       target: { value: 'dev@example.com' },
@@ -96,7 +98,7 @@ describe('the audit log', () => {
       target: { value: '2026-12-01' },
     });
     const filter = {
-      project: 'proj-a',
+      project: ASKED,
       actor: 'dev@example.com',
       from: '2026-12-01',
     };
