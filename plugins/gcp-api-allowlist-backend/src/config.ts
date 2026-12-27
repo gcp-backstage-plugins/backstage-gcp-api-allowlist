@@ -1,3 +1,4 @@
+import { SIMULATED_REPO_URL } from './projects/simulatedIac';
 import type { Config } from '@backstage/config';
 import {
   GCP_API_ALLOWLIST_CONFIG_ROOT,
@@ -134,7 +135,10 @@ export function changeSubmitterSettings(
   settings: AllowlistSettings,
   shadowMode: boolean,
 ): ChangeSubmitterSettings | undefined {
-  const targetRepoUrl = settings.gitops.targetRepoUrl;
+  // A simulated plugin needs no repository of yours: its files are made up.
+  const targetRepoUrl =
+    settings.gitops.targetRepoUrl ??
+    (settings.simulated ? SIMULATED_REPO_URL : undefined);
   if (!targetRepoUrl) return undefined;
   const pageUrl = requestPageUrl(root, settings.pagePath);
   const projectFiles = Object.entries(settings.gitops.projectFiles ?? {});
