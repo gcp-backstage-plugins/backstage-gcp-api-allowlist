@@ -165,11 +165,11 @@ export const gcpApiAllowlistPlugin = createBackendPlugin({
           deps.gcpCore.settings.clientsMode === 'simulated';
         if (sampleData) {
           logger.warn(
-            `${GCP_API_ALLOWLIST_PLUGIN_ID}: sample data: the API states and the drift are invented, whatever the projects (${
+            `${GCP_API_ALLOWLIST_PLUGIN_ID}: sample data: the API states and the drift are invented, whatever the projects, because of ${
               settings.simulated
-                ? `${GCP_API_ALLOWLIST_CONFIG_ROOT}.simulated`
-                : 'gcpCore.clients.mode'
-            } is simulated)`,
+                ? `${GCP_API_ALLOWLIST_CONFIG_ROOT}.simulated: true`
+                : 'gcpCore.clients.mode: simulated (its default)'
+            }`,
           );
         }
         const modes: Record<string, string> = {
