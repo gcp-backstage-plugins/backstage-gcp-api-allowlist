@@ -1,5 +1,11 @@
 // The journal as the administrator reads it (spec §4.3, #24).
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react';
 import { TestApiProvider } from '@backstage/test-utils';
 import { fetchApiRef } from '@backstage/core-plugin-api';
 import { MemoryRouter } from 'react-router-dom';
@@ -94,13 +100,16 @@ describe('the audit log', () => {
     fireEvent.change(screen.getByRole('searchbox', { name: 'Person' }), {
       target: { value: 'dev@example.com' },
     });
-    fireEvent.change(screen.getByLabelText('From (UTC)'), {
-      target: { value: '2026-12-01' },
-    });
+    // Each segment from empty: the arrow gives today's month, day and year.
+    const from = screen.getByRole('group', { name: 'From (UTC)' });
+    for (const segment of within(from).getAllByRole('spinbutton')) {
+      fireEvent.keyDown(segment, { key: 'ArrowUp' });
+      fireEvent.keyUp(segment, { key: 'ArrowUp' });
+    }
     const filter = {
       project: ASKED,
       actor: 'dev@example.com',
-      from: '2026-12-01',
+      from: expect.stringMatching(/^\d{4}-\d\d-\d\d$/),
     };
     await waitFor(() =>
       expect(api.listAudit).toHaveBeenCalledWith({ ...filter, page: 1 }),

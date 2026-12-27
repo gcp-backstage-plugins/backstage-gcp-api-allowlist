@@ -364,19 +364,49 @@ dry run against an IaC file made up from the simulated services, and the page sa
 **Outputs**: `yarn.lock` pins the commit. **Stop and ask the operator if**: the build machines cannot reach
 `github.com`, or company policy forbids dependencies built at install time.
 
+## The navigation entry: rename, move, hide
+
+An app that discovers plugins (new frontend system) lists the page as **API allowlist** as soon as you upgrade, for
+every user (the page itself shows only what their permissions allow).
+
+```yaml
+# app-config.yaml: rename it, or serve the page at another path
+app:
+  extensions:
+    - page:gcp-api-allowlist:
+        config:
+          title: Cloud APIs
+          path: /cloud-apis
+```
+
+To place it elsewhere in the sidebar or hide the entry while keeping the page, take it in your app's navigation
+(`packages/app/src/modules/nav/Sidebar.tsx` in a new application): `nav.take('page:gcp-api-allowlist')` where you want
+it shown, or alone, without rendering it, to hide it. `- page:gcp-api-allowlist: false` under `app.extensions` removes
+the page itself.
+
+With `gcpApiAllowlist.simulated: true`, or gcp-core's `clients.mode: simulated` (its default), the states of the APIs
+and the drift are **invented**, whatever the projects: the page, the API (`sampleData: true`) and the start log say so.
 ## Administration: exception requests
 
 A developer asks for a `restricted` API from their project; a holder of `gcp.apiallowlist.admin.manage` decides, from
 the **Administration** view of the same page (`?view=admin`). Nobody else sees the view, and the administrator needs no
 access to the project in gcp-core. Give the permission to the administrators only, in your permission policy.
 
-- **Approve**, with an optional last day: the plugin opens the merge request that enables the API (never merged by
-  itself), records the exception and the ITSM event (`itsm.recordExceptionDecisions`). After the last day nothing is
-  disabled: the API shows as drift if it is still enabled.
+- **Approve**, with an optional last day: the plugin opens the merge request that enables the API (titled "approved
+  exception", naming the approver and the expiry, never merged by itself), records the exception and the ITSM event
+  (`itsm.recordExceptionDecisions`). **The expiry disables nothing**: after it, the API shows as drift if it is still
+  enabled.
+- In **shadow mode** (the plugin's or gcp-core's) or with **sample data**, an approval is recorded as a dry run: no
+  merge request, ticket or message, and **no exception becomes active**. It does not come back when you turn writes on:
+  the requester asks again.
+- If an approval fails after the merge request was opened, approve again: the same merge request is kept. If even its
+  address could not be saved, the approval is refused (`merge-request-exists`): merge or close the request of the
+  branch `…/exception-<project>-<request id>`, delete the branch, and approve again.
 - **Reject** needs a reason, which the requester reads in the history of the project.
 - The requester is told through gcp-core's notification provider (`gcpCore.notifications`); nothing is sent in shadow
-  mode, where an approval is recorded as a dry run.
-- Proposed, pending a decision of the maintainer: nobody decides their own request.
+  mode.
+- Proposed, pending a decision of the operator (`docs/DECISIONS.md`, proposed `exceptions.self-approval`): nobody decides their
+  own request.
 
 The **Audit log** section of the same view lists the journal, newest first and paged by the server: who did what to
 which project, the APIs, the outcome, the reason, the merge request and the ticket of the change it names. It filters

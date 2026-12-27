@@ -42,7 +42,7 @@ describeWithPostgres('exception decisions (#21)', () => {
     stop = [];
   });
 
-  async function started() {
+  async function started(shadow: { plugin?: boolean; core?: boolean } = {}) {
     const { knex, drop } = await createTestDatabase();
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'allowlist-'));
     const catalogFile = path.join(dir, 'catalog.yaml');
@@ -76,6 +76,7 @@ describeWithPostgres('exception decisions (#21)', () => {
           data: {
             app: { baseUrl: 'https://backstage.example.com' },
             gcpCore: {
+              ...(shadow.core === undefined ? {} : { shadowMode: shadow.core }),
               accessResolver: {
                 simulated: {
                   adminPrincipals: ['dev@example.com', 'admin@example.com'],
@@ -84,6 +85,10 @@ describeWithPostgres('exception decisions (#21)', () => {
             },
             gcpApiAllowlist: {
               simulated: true,
+              ...(shadow.plugin === undefined
+                ? {}
+                : { shadowMode: shadow.plugin }),
+              itsm: { recordExceptionDecisions: true },
               catalog: { source: 'local', filePath: catalogFile },
             },
           },
@@ -118,9 +123,53 @@ describeWithPostgres('exception decisions (#21)', () => {
     return { knex, server, project, ask, post, get, audit };
   }
 
+  // Either switch keeps every effect of a decision inside: merge request, ticket, message.
+  it.each([
+    ['the plugin’s', { plugin: true, core: false }],
+    ['gcp-core’s', { plugin: false, core: true }],
+  ])(
+    'records no ticket and sends nothing with %s shadow mode alone',
+    async (_switch, shadow) => {
+      const a = await started(shadow);
+      const first = await a.ask();
+      await a.post(`/super/exceptions/${first.id}/approve`, ADMIN);
+      const second = await a.ask();
+      await a.post(`/super/exceptions/${second.id}/reject`, ADMIN, {
+        reason: 'Not now',
+      });
+      const rows = await a.knex('api_change_requests').orderBy('id');
+      expect(rows.map(r => r.status)).toEqual(['REJECTED', 'REJECTED']);
+      expect(rows.map(r => r.itsm_ticket_key)).toEqual([null, null]);
+      expect(rows.map(r => r.mr_url)).toEqual([null, null]);
+      expect(await a.knex('api_exceptions').select()).toEqual([]);
+      expect(await a.audit('gcp-api-allowlist.exception.notify')).toMatchObject(
+        [{ outcome: 'skipped' }, { outcome: 'skipped' }],
+      );
+    },
+  );
+
+  it('lets one of two approvals sent at once through', async () => {
+    const a = await started();
+    const asked = await a.ask();
+    const both = await Promise.all([
+      a.post(`/super/exceptions/${asked.id}/approve`, ADMIN),
+      a.post(`/super/exceptions/${asked.id}/approve`, ADMIN),
+    ]);
+    expect(both.map(r => r.status).sort()).toEqual([200, 409]);
+    expect(await a.audit('gcp-api-allowlist.exception.approve')).toHaveLength(
+      1,
+    );
+  });
+
+  it('tells an administrator whether a decision will be a dry run', async () => {
+    const a = await started();
+    expect((await a.get('/me', ADMIN)).body.dryRun).toBe(true);
+    expect((await a.get('/me', DEV)).body.dryRun).toBeUndefined();
+  });
+
   it('says who is an administrator', async () => {
     const a = await started();
-    expect((await a.get('/me', ADMIN)).body).toEqual({
+    expect((await a.get('/me', ADMIN)).body).toMatchObject({
       admin: true,
       email: 'admin@example.com',
     });
@@ -179,14 +228,8 @@ describeWithPostgres('exception decisions (#21)', () => {
       shadow: true,
       approvedBy: 'admin@example.com',
     });
-    expect(await a.knex('api_exceptions').select()).toMatchObject([
-      {
-        project_id: a.project,
-        service: SERVICE,
-        approved_by: 'admin@example.com',
-        expires_at: new Date('2100-01-31T00:00:00.000Z'),
-      },
-    ]);
+    // A dry run leaves no active exception behind: the drift is judged as if nothing had been approved.
+    expect(await a.knex('api_exceptions').select()).toEqual([]);
     expect(await a.audit('gcp-api-allowlist.exception.approve')).toMatchObject([
       { requestId: asked.id, expiresAt: '2100-01-31T00:00:00.000Z' },
     ]);

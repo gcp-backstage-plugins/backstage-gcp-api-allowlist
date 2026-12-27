@@ -1,8 +1,9 @@
-import { ReactNode, useId } from 'react';
+import type { ReactNode } from 'react';
 import {
   Alert,
   Box,
   Button,
+  DatePicker,
   Dialog as BuiDialog,
   DialogBody,
   DialogFooter,
@@ -101,38 +102,17 @@ export function Dialog(props: {
   );
 }
 
-/** A day, typed or picked: the browser's own date input, named by its label. */
+/** A day, typed or picked from a calendar, as `YYYY-MM-DD`; empty while incomplete. */
 export function DateField(props: {
   label: string;
-  value: string;
-  min?: string;
   onChange: (day: string) => void;
 }) {
-  const id = useId();
   return (
-    <Box>
-      <label htmlFor={id}>
-        <Text>{props.label}</Text>
-      </label>
-      <Box>
-        <input
-          id={id}
-          type="date"
-          value={props.value}
-          min={props.min}
-          onChange={event => props.onChange(event.target.value)}
-          style={{
-            font: 'inherit',
-            color: 'var(--bui-fg-primary)',
-            background: 'var(--bui-bg-neutral-1)',
-            border: '1px solid var(--bui-border-2)',
-            borderRadius: 'var(--bui-radius-2)',
-            padding: 'var(--bui-space-2)',
-            colorScheme: 'light dark',
-          }}
-        />
-      </Box>
-    </Box>
+    <DatePicker
+      label={props.label}
+      granularity="day"
+      onChange={value => props.onChange(value ? value.toString() : '')}
+    />
   );
 }
 

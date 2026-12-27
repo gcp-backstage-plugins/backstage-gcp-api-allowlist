@@ -199,7 +199,7 @@ export function AllowlistPage() {
 
   let body: ReactNode;
   if (administering) {
-    body = <AdminView email={me?.email} />;
+    body = <AdminView email={me?.email} dryRun={me?.dryRun} />;
   } else if (projects.error !== undefined) {
     const unreachable =
       !(projects.error instanceof AllowlistApiError) ||
@@ -274,6 +274,13 @@ export function AllowlistPage() {
                 </ToggleButton>
               </Flex>
             </nav>
+          )}
+          {projects.response?.sampleData && (
+            <Alert
+              status="warning"
+              icon
+              title="Sample data: the states of the APIs and the drift shown here are invented by a simulator, whatever the project."
+            />
           )}
           {shadowMode && (
             <Alert

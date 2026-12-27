@@ -91,12 +91,18 @@ describeWithPostgres(
         expect(projects.status).toBe(200);
         expect(projects.body.items.length).toBeGreaterThan(0);
         expect(projects.body.shadowMode).toBe(true);
+        // Invented states and drift say so, in the API and at start, not only once a change is sent (#15).
+        expect(projects.body.sampleData).toBe(true);
+        expect(logger.warn).toHaveBeenCalledWith(
+          expect.stringMatching(/sample data.*invented/i),
+        );
         const id = projects.body.items[0].projectId;
         const apis = await request(server).get(
           `/api/gcp-api-allowlist/v1/projects/${id}/apis`,
         );
         expect(apis.status).toBe(200);
         expect(apis.body.status).toBe('ok');
+        expect(apis.body.sampleData).toBe(true);
         // Shadow mode: nothing to announce about auto-merge, even with the switch on (#34).
         expect(apis.body.autoMerge).toBeUndefined();
         expect(

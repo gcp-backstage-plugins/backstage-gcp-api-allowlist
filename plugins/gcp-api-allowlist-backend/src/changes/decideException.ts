@@ -3,6 +3,7 @@ import {
   ChangeRequestView,
   ExceptionDecisionResponse,
   GCP_API_ALLOWLIST_PLUGIN_ID,
+  isBatchApplied,
   LoadedCatalog,
 } from '@gcp-backstage/backstage-plugin-gcp-api-allowlist-common';
 import {
@@ -36,7 +37,10 @@ export function createExceptionDecisions(options: {
   notifications: NotificationProvider;
   /** The plugin's page, linked from the message. */
   pageUrl?: string;
-  shadowMode: boolean;
+  /** Shadow mode, the plugin's or gcp-core's, or sample data: no effect leaves the plugin. */
+  dryRun: boolean;
+  /** The services the project really has (Service Usage), for "applied" (ADR 0007). */
+  enabledServices: (projectId: string) => Promise<readonly string[]>;
   logger: LoggerService;
   now?: () => Date;
 }) {
@@ -114,7 +118,7 @@ export function createExceptionDecisions(options: {
   ) {
     let result;
     try {
-      if (options.shadowMode) {
+      if (options.dryRun) {
         // The plugin's switch alone keeps the message here: gcp-core's may be off.
         result = { status: 'skipped' as const, reason: 'shadow' as const };
       } else
@@ -156,7 +160,7 @@ export function createExceptionDecisions(options: {
     action: 'api.exception.approve' | 'api.exception.reject',
     mrUrl?: string,
   ) {
-    if (!options.recordInItsm) return {};
+    if (!options.recordInItsm || options.dryRun) return {};
     const result = await options.itsm
       .recordEvent({
         plugin: GCP_API_ALLOWLIST_PLUGIN_ID,
@@ -192,6 +196,62 @@ export function createExceptionDecisions(options: {
         ? { itsmTicketUrl: result.ticketUrl }
         : {}),
     };
+  }
+
+  /**
+   * The merge request of an approval. Its address is kept on the waiting request as soon as it exists: when what
+   * follows fails, approving again takes this one.
+   */
+  async function open(
+    admin: string,
+    request: ChangeRequestView,
+    service: string,
+    expiresAt: Date | undefined,
+    audit: AuditLog,
+  ): Promise<Awaited<ReturnType<ChangeSubmitter['openException']>>> {
+    if (request.mrId) {
+      return {
+        outcome: 'opened',
+        mrId: request.mrId,
+        mrUrl: request.mrUrl,
+      };
+    }
+    const opened = await options.submitter!.openException({
+      projectId: request.projectId,
+      environment: request.environment,
+      requesterEmail: request.actorEmail,
+      adminEmail: admin,
+      service,
+      requestId: request.id,
+      expiresAt,
+      dryRun: options.dryRun,
+      audit,
+    });
+    if (opened.outcome === 'opened') {
+      await options.ledger.transaction(tx =>
+        tx.changes.update(
+          request.id,
+          {
+            branch: opened.branch,
+            mrId: opened.mrId,
+            mrUrl: opened.mrUrl,
+            now: now(),
+          },
+          { fromStatus: 'PENDING_APPROVAL' },
+        ),
+      );
+    }
+    return opened;
+  }
+
+  /** `APPLIED` only when the live state shows the API (ADR 0007); unread, it is merged and no more. */
+  async function listed(request: ChangeRequestView) {
+    try {
+      const enabled = await options.enabledServices(request.projectId);
+      return isBatchApplied(request, enabled) ? 'APPLIED' : 'MERGED';
+    } catch {
+      return 'MERGED';
+    }
   }
 
   /** Writes the decision: the row (only if still pending), the exception of an approval, the audit. */
@@ -238,18 +298,11 @@ export function createExceptionDecisions(options: {
       const held: AuditEntry[] = [];
       let opened: Awaited<ReturnType<ChangeSubmitter['openException']>>;
       try {
-        opened = await options.submitter.openException({
-          projectId: request.projectId,
-          environment: request.environment,
-          requesterEmail: request.actorEmail,
-          adminEmail: admin,
-          service,
-          audit: {
-            append: async (entry: AuditEntry) => {
-              held.push(entry);
-            },
-          } as AuditLog,
-        });
+        opened = await open(admin, request, service, expiresAt, {
+          append: async (entry: AuditEntry) => {
+            held.push(entry);
+          },
+        } as AuditLog);
       } catch (error) {
         // The request keeps waiting: the cause is fixed, then it is approved again.
         const { code, message } = safeErrorSummary(error);
@@ -257,49 +310,53 @@ export function createExceptionDecisions(options: {
           actor: admin,
           action: `${ACTION}.approve_failed`,
           target: request.projectId,
-          dryRun: options.shadowMode,
+          dryRun: options.dryRun,
           details: { requestId: request.id, code, message },
         });
         throw error;
       }
-      const statuses = {
-        opened: 'MR_OPEN',
-        'already-enabled': 'APPLIED',
-        // Shown as a dry run: recorded, nothing sent.
-        'dry-run': 'REJECTED',
-      } as const;
+      // A dry run is recorded as one, and leaves no exception behind: the request is to be made again once the
+      // writes are on.
+      const dry = options.dryRun || opened.outcome === 'dry-run';
+      let status: 'REJECTED' | 'MR_OPEN' | 'APPLIED' | 'MERGED' = 'MR_OPEN';
+      if (dry) status = 'REJECTED';
+      else if (opened.outcome === 'already-enabled') {
+        status = await listed(request);
+      }
       const at = now();
       await record(
         request,
         {
-          status: statuses[opened.outcome],
-          shadow: opened.outcome === 'dry-run',
+          status,
+          shadow: dry,
           approvedBy: admin,
-          branch: opened.branch,
-          mrId: opened.mrId,
-          mrUrl: opened.mrUrl,
+          ...(opened.branch ? { branch: opened.branch } : {}),
+          ...(opened.mrId ? { mrId: opened.mrId } : {}),
+          ...(opened.mrUrl ? { mrUrl: opened.mrUrl } : {}),
           now: at,
         },
         async tx => {
-          await tx.exceptions?.create({
-            projectId: request.projectId,
-            service,
-            approvedBy: admin,
-            reason: request.justification ?? '',
-            expiresAt,
-            changeRequestId: request.id,
-            now: at,
-          });
+          if (!dry) {
+            await tx.exceptions?.create({
+              projectId: request.projectId,
+              service,
+              approvedBy: admin,
+              reason: request.justification ?? '',
+              expiresAt,
+              changeRequestId: request.id,
+              now: at,
+            });
+          }
           for (const entry of held) await tx.audit.append(entry);
           await tx.audit.append({
             actor: admin,
             action: `${ACTION}.approve`,
             target: request.projectId,
-            dryRun: options.shadowMode,
+            dryRun: dry,
             details: {
               requestId: request.id,
               service,
-              outcome: opened.outcome,
+              outcome: dry ? 'dry-run' : opened.outcome,
               ...(expiresAt ? { expiresAt: expiresAt.toISOString() } : {}),
               ...(opened.mrUrl ? { mrUrl: opened.mrUrl } : {}),
             },
@@ -321,8 +378,15 @@ export function createExceptionDecisions(options: {
         admin,
         request,
         `Exception approved: ${service} on ${request.projectId}`,
-        `Your request for ${service} on ${request.projectId} was approved${
-          expiresAt ? `, until ${expiresAt.toISOString().slice(0, 10)}` : ''
+        `Your exception for ${service} on ${request.projectId} was approved${
+          expiresAt
+            ? `, until ${expiresAt
+                .toISOString()
+                .slice(
+                  0,
+                  10,
+                )}. The expiry disables nothing by itself: ask for the API to be disabled when you no longer need it`
+            : ''
         }.`,
       );
       return {

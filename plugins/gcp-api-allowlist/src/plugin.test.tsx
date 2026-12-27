@@ -1,6 +1,10 @@
 import { isValidElement } from 'react';
 import { screen } from '@testing-library/react';
-import { renderTestApp } from '@backstage/frontend-test-utils';
+import { coreExtensionData } from '@backstage/frontend-plugin-api';
+import {
+  createExtensionTester,
+  renderTestApp,
+} from '@backstage/frontend-test-utils';
 import { TestApiProvider, wrapInTestApp } from '@backstage/test-utils';
 import { Route, Routes } from 'react-router-dom';
 import { render } from '@testing-library/react';
@@ -53,6 +57,14 @@ describe('gcp-api-allowlist frontend plugin', () => {
         name: new RegExp(PROJECT_A.displayName),
       }),
     ).toBeInTheDocument();
+  });
+
+  // The entry of the navigation takes the page's title over the plugin's: both say the same, short enough to fit.
+  it('gives the page the title of its navigation entry', () => {
+    const page = createExtensionTester(
+      gcpApiAllowlistPlugin.getExtension('page:gcp-api-allowlist'),
+    );
+    expect(page.get(coreExtensionData.title)).toBe('API allowlist');
   });
 
   // An app that discovers the plugin builds its navigation entry from these; without them the page is not listed.
