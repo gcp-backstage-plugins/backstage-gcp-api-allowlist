@@ -20,7 +20,9 @@ const TFVARS = 'activate_apis = [\n  "locked.googleapis.com",\n]\n';
 const SERVICE = 'restricted.googleapis.com';
 const ADMIN = 'admin@example.com';
 
-async function setup(options: { file?: string } = {}) {
+async function setup(
+  options: { file?: string; dryRun?: boolean; enabled?: string[] } = {},
+) {
   const changes = createMemoryChangeStore();
   const audit = createInMemoryAuditLog();
   const gitops = createSimulatedGitOpsProvider({
@@ -76,11 +78,13 @@ async function setup(options: { file?: string } = {}) {
     itsm,
     recordInItsm: true,
     notifications,
-    shadowMode: false,
+    dryRun: options.dryRun ?? false,
+    enabledServices: async () => options.enabled ?? [],
     logger: mockServices.logger.mock(),
   });
   return {
     decisions,
+    itsm,
     asked,
     changes,
     audit,
@@ -117,14 +121,64 @@ describe('approving an exception, live', () => {
     ]);
   });
 
-  it('asks nothing when the file already enables the API', async () => {
-    const a = await setup({
-      file: `activate_apis = [\n  "locked.googleapis.com",\n  "${SERVICE}",\n]\n`,
+  // ADR 0007: applied only when the project really has the API.
+  it.each([
+    ['applied when the project has the API', [SERVICE], 'APPLIED'],
+    ['merged, not applied, when it does not yet', [], 'MERGED'],
+  ])(
+    'asks nothing when the file already lists the API: %s',
+    async (_name, enabled, status) => {
+      const a = await setup({
+        file: `activate_apis = [\n  "locked.googleapis.com",\n  "${SERVICE}",\n]\n`,
+        enabled,
+      });
+      const { request } = await a.decisions.approve(ADMIN, a.asked.id, {});
+      expect(request.status).toBe(status);
+      expect(a.gitops.requests).toEqual([]);
+      expect(a.exceptions.create).toHaveBeenCalled();
+    },
+  );
+
+  it('tells the merge request and the requester that it is an approved exception that disables nothing', async () => {
+    const a = await setup();
+    await a.decisions.approve(ADMIN, a.asked.id, {
+      expiresAt: '2100-01-31T00:00:00.000Z',
     });
+    const [opened] = a.gitops.requests;
+    expect(opened.title).toContain('approved exception');
+    expect(opened.description).toContain(`Approved by ${ADMIN}`);
+    expect(opened.description).toContain('2100-01-31');
+    expect(opened.description).toMatch(/disables nothing/);
+    expect(a.notifications.outbox[0].text).toMatch(/exception.*2100-01-31/);
+    expect(a.notifications.outbox[0].text).toMatch(/disables nothing/);
+  });
+
+  it('opens no second merge request when the record failed after the first one', async () => {
+    const a = await setup();
+    a.exceptions.create.mockRejectedValueOnce(new Error('database down'));
+    await expect(a.decisions.approve(ADMIN, a.asked.id, {})).rejects.toThrow();
     const { request } = await a.decisions.approve(ADMIN, a.asked.id, {});
-    expect(request.status).toBe('APPLIED');
-    expect(a.gitops.requests).toEqual([]);
-    expect(a.exceptions.create).toHaveBeenCalled();
+    expect(a.gitops.requests).toHaveLength(1);
+    expect(request).toMatchObject({
+      status: 'MR_OPEN',
+      mrUrl: expect.stringContaining('https://'),
+    });
+  });
+
+  it('opens no second merge request when even its address could not be saved', async () => {
+    const a = await setup();
+    const update = a.changes.update.bind(a.changes);
+    const spy = jest
+      .spyOn(a.changes, 'update')
+      .mockRejectedValueOnce(new Error('database down'));
+    await expect(a.decisions.approve(ADMIN, a.asked.id, {})).rejects.toThrow();
+    spy.mockImplementation(update);
+    await expect(
+      a.decisions.approve(ADMIN, a.asked.id, {}),
+    ).rejects.toMatchObject({
+      details: { reason: 'merge-request-exists' },
+    });
+    expect(a.gitops.requests).toHaveLength(1);
   });
 
   it('keeps the request waiting when the file cannot be read, and says so in the audit', async () => {
@@ -155,5 +209,47 @@ describe('approving an exception, live', () => {
       a.decisions.approve(ADMIN, a.asked.id, {}),
     ).rejects.toMatchObject({ details: { reason: 'tier-changed' } });
     expect(a.gitops.requests).toEqual([]);
+  });
+});
+
+describe('a decision as a dry run (shadow mode or sample data)', () => {
+  const approved = async () => {
+    const a = await setup({ dryRun: true });
+    const answer = await a.decisions.approve(ADMIN, a.asked.id, {});
+    return { a, answer };
+  };
+  const rejected = async () => {
+    const a = await setup({ dryRun: true });
+    await a.decisions.reject(ADMIN, a.asked.id, { reason: 'no' });
+    return a;
+  };
+
+  it('opens no merge request', async () => {
+    const { a, answer } = await approved();
+    expect(a.gitops.requests).toEqual([]);
+    expect(answer.request).toMatchObject({ status: 'REJECTED', shadow: true });
+  });
+
+  it('records no active exception', async () => {
+    const { a } = await approved();
+    expect(a.exceptions.create).not.toHaveBeenCalled();
+  });
+
+  it('creates no ticket on an approval', async () => {
+    const { a } = await approved();
+    expect(a.itsm.events).toEqual([]);
+  });
+
+  it('creates no ticket on a rejection', async () => {
+    expect((await rejected()).itsm.events).toEqual([]);
+  });
+
+  it('sends no message on an approval', async () => {
+    const { a } = await approved();
+    expect(a.notifications.outbox).toEqual([]);
+  });
+
+  it('sends no message on a rejection', async () => {
+    expect((await rejected()).notifications.outbox).toEqual([]);
   });
 });

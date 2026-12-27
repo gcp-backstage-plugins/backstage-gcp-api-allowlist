@@ -2,6 +2,8 @@
 
 - An **Administration** view, for `gcp.apiallowlist.admin.manage`: the exception requests (server-paged, filtered by
   project), approval with an optional last day, rejection with a reason the requester reads; the requester is told (#21).
+- In shadow mode or with sample data a decision has no effect outside the plugin and an approval leaves no active
+  exception (#21).
 - Routes `GET /api/gcp-api-allowlist/v1/me`, `GET …/super/exceptions`, `POST …/super/exceptions/:id/approve` and
   `…/reject` (#21).
 

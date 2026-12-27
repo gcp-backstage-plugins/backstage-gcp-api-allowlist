@@ -76,6 +76,8 @@ export function createApiRouter(options: {
   history: (projectId: string, limit: number) => Promise<HistoryItem[]>;
   /** Effective shadow mode, shown to users as a dry-run banner. */
   shadowMode: boolean;
+  /** The live states come from a simulator. */
+  sampleData?: boolean;
   catalog: () => CatalogSnapshot;
   /** Set when auto-merge is on (#34): whether a change of a project in this environment may merge by itself. */
   autoMergePossible?: (
@@ -159,6 +161,7 @@ export function createApiRouter(options: {
       const body: ProjectsResponse = {
         items: await options.reader.listProjectSummaries(user),
         shadowMode: options.shadowMode,
+        sampleData: Boolean(options.sampleData),
       };
       res.json(body);
     }),
@@ -174,6 +177,9 @@ export function createApiRouter(options: {
       });
       const body: ProjectApisResponse = {
         ...apis,
+        ...(apis.status === 'ok' && options.sampleData
+          ? { sampleData: true }
+          : {}),
         project: toAllowlistProject(apis.project),
         ...(apis.status === 'ok' && options.autoMergePossible
           ? {
@@ -260,6 +266,7 @@ export function createApiRouter(options: {
       );
       const body: MeResponse = { admin: ok };
       if (ok) {
+        body.dryRun = options.shadowMode || Boolean(options.sampleData);
         // An administrator the catalog does not name still gets the views.
         body.email = await options.identity.resolve(credentials).then(
           identity => identity.email,

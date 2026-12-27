@@ -283,6 +283,8 @@ export function changeDescription(input: {
   branch: string;
   requestPageUrl?: string;
   autoMerge?: boolean;
+  /** An approved exception (spec §4.3): who approved it and until when. */
+  exception?: { requestId: string; approvedBy: string; expiresAt?: Date };
 }) {
   const where = input.requestPageUrl
     ? `${input.requestPageUrl}?project=${encodeURIComponent(input.projectId)}`
@@ -308,6 +310,17 @@ export function changeDescription(input: {
     };
     return [
       `Requested by ${input.actorEmail} from Backstage (${GCP_API_ALLOWLIST_PLUGIN_ID}).`,
+      input.exception
+        ? `Approved exception (request ${
+            input.exception.requestId
+          }) for a restricted API. Approved by ${input.exception.approvedBy}${
+            input.exception.expiresAt
+              ? `, until ${input.exception.expiresAt
+                  .toISOString()
+                  .slice(0, 10)}. The expiry disables nothing by itself`
+              : ', with no expiry'
+          }.`
+        : '',
       `Project: ${input.projectId}${
         // The environment comes from the project resolver (labels, configuration): shown only when it is a plain name.
         input.environment && /^[\w.-]+$/.test(input.environment)
@@ -622,6 +635,7 @@ export function createChangeSubmitter(options: {
     version: string | undefined;
     branch: string;
     autoMerge: boolean;
+    exception?: Parameters<typeof changeDescription>[0]['exception'];
   }): OpenInput {
     const { projectId, environment, diff, path, before, after, branch } = input;
     const changed = [
@@ -631,7 +645,9 @@ export function createChangeSubmitter(options: {
     // Title, commit subject and ITSM summary are capped (forgeText) at their length once gcp-core made them inert;
     // the description lists what fits there, and the file change holds every API.
     const title = fitList(
-      `API allowlist: ${projectId}: ${diff.summary}`,
+      `API allowlist: ${projectId}: ${
+        input.exception ? 'approved exception ' : ''
+      }${diff.summary}`,
       changed,
       FORGE_TITLE_MAX_LENGTH,
       inertLengthBound,
@@ -649,6 +665,7 @@ export function createChangeSubmitter(options: {
         apisToDisable: diff.apisToDisable,
         branch,
         autoMerge: input.autoMerge,
+        ...(input.exception ? { exception: input.exception } : {}),
         ...(settings.requestPageUrl
           ? { requestPageUrl: settings.requestPageUrl }
           : {}),
@@ -1450,6 +1467,10 @@ export function createChangeSubmitter(options: {
     requesterEmail: string;
     adminEmail: string;
     service: string;
+    requestId: string;
+    expiresAt?: Date;
+    /** Shadow mode or sample data: the repository is read, nothing is opened. */
+    dryRun: boolean;
     audit: AuditLog;
   }): Promise<{
     outcome: 'opened' | 'dry-run' | 'already-enabled';
@@ -1511,15 +1532,10 @@ export function createChangeSubmitter(options: {
       noOps: [],
       warnings: [],
     };
-    const { firstAttempt, branchFor } = await branchNames(
-      projectId,
-      diff,
-      before,
-    );
-    let branch = branchFor(firstAttempt);
-    const openInput = (attempt: number): OpenInput => {
-      branch = branchFor(attempt);
-      return changeInput({
+    // One branch per request, whatever the file holds: approving again cannot open a second merge request.
+    const branch = `${settings.branchPrefix}/exception-${projectId}-${input.requestId}`;
+    const openInput = (): OpenInput =>
+      changeInput({
         projectId,
         actorEmail: input.requesterEmail,
         environment,
@@ -1530,21 +1546,53 @@ export function createChangeSubmitter(options: {
         version: file?.version,
         branch,
         autoMerge: false,
+        exception: {
+          requestId: input.requestId,
+          approvedBy: input.adminEmail,
+          expiresAt: input.expiresAt,
+        },
       });
-    };
+    const shadow = settings.shadowMode || input.dryRun;
     let repositoryCheck: RepositoryCheck | undefined;
-    if (settings.shadowMode) {
+    if (shadow) {
       const { check, error } = await checkRepository(
         read,
         projectId,
-        firstAttempt,
+        1,
         openInput,
       );
       if (error) throw error;
       repositoryCheck = check;
     }
+    /** The provider's own refusals, told as for a change; a taken branch is this request's earlier attempt. */
+    const open = async () => {
+      try {
+        return await options.gitops.openChangeRequest(openInput());
+      } catch (error) {
+        const details = (
+          error as { details?: { reason?: unknown; branchLeft?: unknown } }
+        )?.details;
+        if (details?.branchLeft !== undefined) {
+          throw branchLeft(error, settings.branchPrefix, projectId);
+        }
+        if (details?.reason === 'branch_exists') {
+          throw new GcpCoreError(
+            'CONFLICT',
+            `an earlier approval of request ${input.requestId} left its branch: merge or close its merge request and delete the branch, then approve again`,
+            { reason: 'merge-request-exists' },
+          );
+        }
+        if (
+          details?.reason === 'file_moved' ||
+          details?.reason === FILE_CHANGED
+        ) {
+          throw fileChanged();
+        }
+        throw sanitizeProviderError(error, 'open-failed');
+      }
+    };
     const written = await shadowWrite({
-      shadowMode: settings.shadowMode,
+      shadowMode: shadow,
       logger: options.logger,
       action: `${ACTION}.open`,
       target: projectId,
@@ -1555,14 +1603,11 @@ export function createChangeSubmitter(options: {
         file: path,
         apisToEnable: [service],
         apisToDisable: [],
-        ...(settings.shadowMode
+        ...(shadow
           ? { fileChange: fileChangeSummary(before, after), repositoryCheck }
           : {}),
       },
-      write: () =>
-        openOnFreeBranch(projectId, firstAttempt, openInput, request =>
-          options.gitops.openChangeRequest(request),
-        ),
+      write: open,
     });
     if (!written.executed || written.result.status === 'shadow_skip') {
       return { outcome: 'dry-run', branch, repositoryCheck };

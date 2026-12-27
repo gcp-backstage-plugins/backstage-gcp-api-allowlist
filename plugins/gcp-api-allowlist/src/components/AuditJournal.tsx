@@ -155,8 +155,8 @@ export function AuditJournal() {
           onChange={key => narrow(setAction)(key === EVERY ? '' : String(key))}
           style={field}
         />
-        <DateField label="From (UTC)" value={from} onChange={narrow(setFrom)} />
-        <DateField label="To (UTC)" value={to} onChange={narrow(setTo)} />
+        <DateField label="From (UTC)" onChange={narrow(setFrom)} />
+        <DateField label="To (UTC)" onChange={narrow(setTo)} />
         <Export filter={filter} />
       </Flex>
       <Text as="p" variant="body-small">
