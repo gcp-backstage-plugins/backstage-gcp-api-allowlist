@@ -192,6 +192,7 @@ describeWithPostgres('the journal (#24)', () => {
     expect(lines).toHaveLength(2);
     expect(lines[0]).toContain('Date;Actor;Action;Project');
     expect(lines[1]).toContain("'=HYPERLINK");
+    expect(lines[1]).toContain('enable allowed.googleapis.com');
     expect(await a.audit('gcp-api-allowlist.audit.export')).toHaveLength(1);
   });
 });

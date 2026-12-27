@@ -179,7 +179,7 @@ function Entries(props: { items: JournalEntry[] }) {
     <Box style={{ overflowX: 'auto' }}>
       <TableRoot aria-label="Audit log" style={{ tableLayout: 'auto' }}>
         <TableHeader>
-          {['When', 'Who', 'What', 'Project', 'APIs', 'Details', 'Links'].map(
+          {['When', 'Who', 'What', 'Project', 'APIs', 'Details and links'].map(
             (h, i) => (
               <Column key={h} id={h} isRowHeader={i === 0}>
                 {h}
@@ -226,32 +226,30 @@ function Entries(props: { items: JournalEntry[] }) {
                   {entry.outcome && <Text as="div">{entry.outcome}</Text>}
                   {entry.dryRun && <Text as="div">dry run</Text>}
                   {entry.reason && <Text as="div">{entry.reason}</Text>}
-                </Box>
-              </Cell>
-              <Cell>
-                <Flex gap="2" style={{ flexWrap: 'wrap' }}>
-                  {httpsUrl(entry.mrUrl) && (
-                    <Link
-                      href={entry.mrUrl}
-                      target="_blank"
-                      rel="noreferrer noopener"
-                    >
-                      MR/PR
-                    </Link>
-                  )}
-                  {entry.ticketKey &&
-                    (httpsUrl(entry.ticketUrl) ? (
+                  <Flex gap="2" style={{ flexWrap: 'wrap' }}>
+                    {httpsUrl(entry.mrUrl) && (
                       <Link
-                        href={entry.ticketUrl}
+                        href={entry.mrUrl}
                         target="_blank"
                         rel="noreferrer noopener"
                       >
-                        {entry.ticketKey}
+                        MR/PR
                       </Link>
-                    ) : (
-                      <Text>{entry.ticketKey}</Text>
-                    ))}
-                </Flex>
+                    )}
+                    {entry.ticketKey &&
+                      (httpsUrl(entry.ticketUrl) ? (
+                        <Link
+                          href={entry.ticketUrl}
+                          target="_blank"
+                          rel="noreferrer noopener"
+                        >
+                          {entry.ticketKey}
+                        </Link>
+                      ) : (
+                        <Text>{entry.ticketKey}</Text>
+                      ))}
+                  </Flex>
+                </Box>
               </Cell>
             </Row>
           ))}
