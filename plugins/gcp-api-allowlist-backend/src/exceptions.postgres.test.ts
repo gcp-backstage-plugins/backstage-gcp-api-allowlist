@@ -27,6 +27,7 @@ const BASE = '/api/gcp-api-allowlist/v1';
 const ADMIN = 'user:default/admin';
 const DEV = 'user:default/dev';
 const SERVICE = 'restricted.googleapis.com';
+const ASKED_PROJECT = 'demo-payments-dev';
 const FOR_EVER = { expiresAt: null };
 
 const user = (name: string) => ({
@@ -373,7 +374,7 @@ describeWithPostgres('exception decisions (#21)', () => {
     const [row] = await a
       .knex('api_change_requests')
       .insert({
-        project_id: 'demo-payments-dev',
+        project_id: ASKED_PROJECT,
         actor_email: 'dev@example.com',
         kind: 'EXCEPTION',
         apis_enable_json: JSON.stringify([SERVICE]),
