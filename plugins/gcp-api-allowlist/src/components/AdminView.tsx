@@ -1,11 +1,13 @@
 import { useSearchParams } from 'react-router-dom';
 import { Flex, Text, ToggleButton } from '@backstage/ui';
 import { AuditJournal } from './AuditJournal';
+import { CatalogStatus } from './CatalogStatus';
 import { ExceptionQueue } from './ExceptionQueue';
 
 const SECTIONS = [
   { id: 'exceptions', title: 'Exception requests' },
   { id: 'audit', title: 'Audit log' },
+  { id: 'catalog', title: 'Catalog' },
 ];
 
 /** The administrator's view (spec §4.3), shown to holders of `gcp.apiallowlist.admin.manage` only. */
@@ -31,11 +33,9 @@ export function AdminView(props: { email?: string }) {
       <Text as="h2" variant="title-small" weight="bold">
         {section.title}
       </Text>
-      {section.id === 'audit' ? (
-        <AuditJournal />
-      ) : (
-        <ExceptionQueue email={props.email} />
-      )}
+      {section.id === 'audit' && <AuditJournal />}
+      {section.id === 'catalog' && <CatalogStatus />}
+      {section.id === 'exceptions' && <ExceptionQueue email={props.email} />}
     </Flex>
   );
 }

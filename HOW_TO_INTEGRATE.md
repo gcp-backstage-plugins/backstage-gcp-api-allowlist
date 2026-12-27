@@ -384,6 +384,10 @@ by project, person and action (matched whole) and by day (UTC). **Export CSV** g
 in a spreadsheet, and is itself recorded (`gcp-api-allowlist.audit.export`). The journal is append-only and holds
 addresses and reasons: keep the permission to those who may read them.
 
+The **Catalog** section of the same view says which catalog is active (name, commit, since when), when its source was
+last read and with what result, the number of APIs per tier and what is wrong with a refused catalog. **Sync now** reads
+the source at once, without waiting for the schedule.
+
 ## Phase 6. Verify
 
 1. `GET /api/gcp-api-allowlist/v1/health` answers `"status": "ok"`, with `shadowMode`, the `modes` in use and one code

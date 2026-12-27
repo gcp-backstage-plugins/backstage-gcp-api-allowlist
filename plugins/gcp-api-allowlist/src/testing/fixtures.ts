@@ -156,6 +156,16 @@ export function mockApi(
     getHistory: jest.fn(async () => ({ items: [] })),
     getMe: jest.fn(async () => ({ admin: false })),
     listExceptions: jest.fn(async () => ({ items: [], total: 0 })),
+    getCatalog: jest.fn(async () => ({
+      catalog: null,
+      commitSha: null,
+      syncedAt: null,
+      lastAttempt: null,
+    })),
+    syncCatalog: jest.fn(async () => ({
+      status: 'ran' as const,
+      outcome: 'ok',
+    })),
     listAudit: jest.fn(async () => ({ items: [], total: 0, actions: [] })),
     auditCsvUrl: jest.fn(async () => 'https://backstage.example.com/a.csv'),
     approveException: jest.fn(),
