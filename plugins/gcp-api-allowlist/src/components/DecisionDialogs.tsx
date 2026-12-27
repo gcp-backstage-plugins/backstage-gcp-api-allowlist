@@ -1,6 +1,16 @@
 import { useState } from 'react';
 import { useApi } from '@backstage/core-plugin-api';
-import { Box, Button, Flex, Text, TextAreaField } from '@backstage/ui';
+import {
+  Box,
+  Button,
+  Checkbox,
+  Flex,
+  Link,
+  Radio,
+  RadioGroup,
+  Text,
+  TextAreaField,
+} from '@backstage/ui';
 import {
   ChangeRequestView,
   ExceptionDecisionResponse,
@@ -8,7 +18,14 @@ import {
 } from '@gcp-backstage/backstage-plugin-gcp-api-allowlist-common';
 import { gcpApiAllowlistApiRef } from '../api/AllowlistClient';
 import { repositoryCheckText } from './repositoryCheckText';
-import { DateField, Dialog, ErrorPanel, WRAPPED } from './shared';
+import {
+  DateEntry,
+  DateField,
+  Dialog,
+  ErrorPanel,
+  httpsUrl,
+  WRAPPED,
+} from './shared';
 
 interface DecisionProps {
   request: ChangeRequestView;
@@ -67,11 +84,24 @@ function outcome({ request, repositoryCheck }: ExceptionDecisionResponse) {
     : 'Approved: the file already lists this API, no merge request was needed; the project does not show it yet.';
 }
 
-/** Approval with an optional last day (spec §4.3); the merge request is then opened. */
+/** Why the approval cannot be sent yet; "no expiry" is chosen, never read from a date that is not there. */
+function whyNotYet(expiry: 'none' | 'day' | undefined, entry: DateEntry) {
+  if (!expiry) return 'Choose whether the exception expires.';
+  if (expiry === 'none') return undefined;
+  if (entry.state === 'empty') return 'Give the last day.';
+  if (entry.state !== 'day') return 'The last day is incomplete.';
+  return entry.day < new Date().toISOString().slice(0, 10)
+    ? 'The last day is in the past.'
+    : undefined;
+}
+
+/** Approval with a last day or none (spec §4.3); the merge request is then opened. */
 export function ApproveDialog(props: DecisionProps) {
   const api = useApi(gcpApiAllowlistApiRef);
   const { busy, error, send } = useDecision(props);
-  const [lastDay, setLastDay] = useState('');
+  const [expiry, setExpiry] = useState<'none' | 'day'>();
+  const [entry, setEntry] = useState<DateEntry>({ state: 'empty' });
+  const missing = whyNotYet(expiry, entry);
   return (
     <Dialog
       title="Approve the exception"
@@ -83,13 +113,15 @@ export function ApproveDialog(props: DecisionProps) {
           </Button>
           <Button
             isPending={busy}
+            isDisabled={missing !== undefined}
             onPress={() =>
               send(
                 () =>
                   api.approveException(props.request.id, {
-                    ...(lastDay
-                      ? { expiresAt: `${lastDay}T23:59:59.000Z` }
-                      : {}),
+                    expiresAt:
+                      expiry === 'day' && entry.state === 'day'
+                        ? `${entry.day}T23:59:59.000Z`
+                        : null,
                   }),
                 outcome,
               )
@@ -108,10 +140,28 @@ export function ApproveDialog(props: DecisionProps) {
             : 'A merge request that enables the API is opened; it is not merged by itself.'}
         </Text>
         <Box>
-          <DateField
-            label="Last day of the exception (optional, UTC)"
-            onChange={setLastDay}
-          />
+          <RadioGroup
+            label="Expiry (required)"
+            value={expiry ?? null}
+            onChange={value => {
+              setExpiry(value === 'day' ? 'day' : 'none');
+              setEntry({ state: 'empty' });
+            }}
+          >
+            <Radio value="none">No expiry</Radio>
+            <Radio value="day">Ends after a day</Radio>
+          </RadioGroup>
+          {expiry === 'day' && (
+            <DateField
+              label="Last day of the exception (UTC)"
+              onChange={setEntry}
+            />
+          )}
+          {missing && (
+            <Text as="p" role="status">
+              {missing}
+            </Text>
+          )}
           <Text as="p" variant="body-small">
             The expiry disables nothing by itself: after it, the API shows as
             drift if it is still enabled.
@@ -130,7 +180,11 @@ export function RejectDialog(props: DecisionProps) {
   const api = useApi(gcpApiAllowlistApiRef);
   const { busy, error, send } = useDecision(props);
   const [reason, setReason] = useState('');
+  const [checked, setChecked] = useState(false);
   const blank = reason.trim().length === 0;
+  const { mrUrl, mrId, branch } = props.request;
+  // An earlier approval failed half way, and its merge request cannot be looked up.
+  const unfound = !mrId && Boolean(branch);
   return (
     <Dialog
       title="Reject the exception"
@@ -141,13 +195,14 @@ export function RejectDialog(props: DecisionProps) {
             Cancel
           </Button>
           <Button
-            isDisabled={blank}
+            isDisabled={blank || (unfound && !checked)}
             isPending={busy}
             onPress={() =>
               send(
                 () =>
                   api.rejectException(props.request.id, {
                     reason: reason.trim(),
+                    ...(unfound ? { mergeRequestClosed: true } : {}),
                   }),
                 () => 'Rejected: the requester reads your reason.',
               )
@@ -160,6 +215,33 @@ export function RejectDialog(props: DecisionProps) {
     >
       <Flex direction="column" gap="2">
         <About request={props.request} />
+        {mrId && (
+          <Box style={WRAPPED}>
+            <Text as="p">
+              An earlier approval opened a merge request. Close it first: the
+              rejection is refused while it is open, or once it is merged.
+            </Text>
+            {httpsUrl(mrUrl) ? (
+              <Link href={mrUrl} target="_blank" rel="noreferrer noopener">
+                Open the merge request
+              </Link>
+            ) : (
+              <Text as="p">Branch {branch}</Text>
+            )}
+          </Box>
+        )}
+        {unfound && (
+          <Box style={WRAPPED}>
+            <Text as="p">
+              An earlier approval may have opened a merge request from the
+              branch <code>{branch}</code>, whose address was lost.
+            </Text>
+            <Checkbox isSelected={checked} onChange={setChecked}>
+              I have checked that no merge request of this branch is open or
+              merged
+            </Checkbox>
+          </Box>
+        )}
         <TextAreaField
           label="Reason"
           description="The requester reads it."

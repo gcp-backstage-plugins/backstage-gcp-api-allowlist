@@ -79,26 +79,144 @@ describe('the administration view', () => {
     });
   });
 
-  it('approves with an optional last day, sent as the end of that day', async () => {
-    const api = admin();
+  /** The dialog of an approval, its Approve button, and the choice about the expiry. */
+  async function approving(api = admin()) {
     open(api);
     fireEvent.click(
       within(await row()).getByRole('button', { name: /^Approve/ }),
     );
     const dialog = await screen.findByRole('dialog');
-    const date = within(dialog).getByRole('group', { name: /Last day/ });
-    // Each segment from empty: the arrow gives today's month, day and year.
-    for (const segment of within(date).getAllByRole('spinbutton')) {
-      fireEvent.keyDown(segment, { key: 'ArrowUp' });
-      fireEvent.keyUp(segment, { key: 'ArrowUp' });
-    }
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Approve' }));
+    const send = within(dialog).getByRole('button', { name: 'Approve' });
+    const choose = (name: RegExp) =>
+      fireEvent.click(within(dialog).getByRole('radio', { name }));
+    const segments = () =>
+      within(
+        within(dialog).getByRole('group', { name: /Last day/ }),
+      ).getAllByRole('spinbutton');
+    const press = (segment: HTMLElement, key: string) => {
+      fireEvent.keyDown(segment, { key });
+      fireEvent.keyUp(segment, { key });
+    };
+    return { api, dialog, send, choose, segments, press };
+  }
+
+  it('asks whether the exception expires before anything can be confirmed', async () => {
+    const a = await approving();
+    expect(a.send).toBeDisabled();
+    expect(a.dialog).toHaveTextContent('Choose whether the exception expires.');
+    a.choose(/No expiry/);
+    fireEvent.click(a.send);
     await waitFor(() =>
-      expect(api.approveException).toHaveBeenCalledWith('7', {
+      expect(a.api.approveException).toHaveBeenCalledWith('7', {
+        expiresAt: null,
+      }),
+    );
+  });
+
+  it('approves until a last day, sent as the end of that day', async () => {
+    const a = await approving();
+    a.choose(/Ends after a day/);
+    // Each segment from empty: the arrow gives today's month, day and year.
+    for (const segment of a.segments()) a.press(segment, 'ArrowUp');
+    await waitFor(() => expect(a.send).toBeEnabled());
+    fireEvent.click(a.send);
+    await waitFor(() =>
+      expect(a.api.approveException).toHaveBeenCalledWith('7', {
         expiresAt: expect.stringMatching(/^\d{4}-\d\d-\d\dT23:59:59\.000Z$/),
       }),
     );
-    await waitFor(() => expect(api.listExceptions).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(a.api.listExceptions).toHaveBeenCalledTimes(2));
+  });
+
+  it.each([
+    ['nothing typed', 0, 'Give the last day.'],
+    ['month only', 1, 'The last day is incomplete.'],
+    ['month and day', 2, 'The last day is incomplete.'],
+  ])(
+    'never takes %s for "no expiry": refused, with the reason',
+    async (_name, filled, reason) => {
+      const a = await approving();
+      a.choose(/Ends after a day/);
+      for (const segment of a.segments().slice(0, filled)) {
+        a.press(segment, 'ArrowUp');
+      }
+      await waitFor(() => expect(a.dialog).toHaveTextContent(reason));
+      expect(a.send).toBeDisabled();
+    },
+  );
+
+  it('refuses a day that was complete and no longer is, and a day past', async () => {
+    const a = await approving();
+    a.choose(/Ends after a day/);
+    for (const segment of a.segments()) a.press(segment, 'ArrowUp');
+    await waitFor(() => expect(a.send).toBeEnabled());
+    const [, , year] = a.segments();
+    a.press(year, 'ArrowDown');
+    await waitFor(() =>
+      expect(a.dialog).toHaveTextContent('The last day is in the past.'),
+    );
+    expect(a.send).toBeDisabled();
+    for (let i = 0; i < 4; i++) a.press(year, 'Backspace');
+    await waitFor(() =>
+      expect(a.dialog).toHaveTextContent('The last day is incomplete.'),
+    );
+    expect(a.send).toBeDisabled();
+  });
+
+  it('says that a merge request is already open before a rejection, with its address', async () => {
+    const a = admin({
+      listExceptions: jest.fn(async () => ({
+        items: [
+          asked('7', {
+            branch: 'backstage/api-allowlist/proj/exception-7',
+            mrId: '1',
+            mrUrl: 'https://git.example.com/mr/1',
+          }),
+        ],
+        total: 1,
+      })),
+    });
+    open(a);
+    fireEvent.click(
+      within(await row()).getByRole('button', { name: /^Reject/ }),
+    );
+    const dialog = await screen.findByRole('dialog');
+    expect(dialog).toHaveTextContent(/refused while it is open/);
+    expect(
+      within(dialog).getByRole('link', { name: /merge request/i }),
+    ).toHaveAttribute('href', 'https://git.example.com/mr/1');
+  });
+
+  it('asks to confirm that a merge request that cannot be found is not open', async () => {
+    const a = admin({
+      listExceptions: jest.fn(async () => ({
+        items: [
+          asked('7', { branch: 'backstage/api-allowlist/proj/exception-7' }),
+        ],
+        total: 1,
+      })),
+    });
+    open(a);
+    fireEvent.click(
+      within(await row()).getByRole('button', { name: /^Reject/ }),
+    );
+    const dialog = await screen.findByRole('dialog');
+    fireEvent.change(within(dialog).getByRole('textbox', { name: /Reason/ }), {
+      target: { value: 'no' },
+    });
+    const send = within(dialog).getByRole('button', { name: 'Reject' });
+    expect(dialog).toHaveTextContent(
+      'backstage/api-allowlist/proj/exception-7',
+    );
+    expect(send).toBeDisabled();
+    fireEvent.click(within(dialog).getByRole('checkbox'));
+    fireEvent.click(send);
+    await waitFor(() =>
+      expect(a.rejectException).toHaveBeenCalledWith('7', {
+        reason: 'no',
+        mergeRequestClosed: true,
+      }),
+    );
   });
 
   it.each([

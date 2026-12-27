@@ -4,6 +4,8 @@
   project), approval with an optional last day, rejection with a reason the requester reads; the requester is told (#21).
 - In shadow mode or with sample data a decision has no effect outside the plugin and an approval leaves no active
   exception (#21).
+- An approval says whether the exception expires; a request whose approval left a merge request open cannot be
+  rejected until it is closed (#21).
 - Routes `GET /api/gcp-api-allowlist/v1/me`, `GET …/super/exceptions`, `POST …/super/exceptions/:id/approve` and
   `…/reject` (#21).
 

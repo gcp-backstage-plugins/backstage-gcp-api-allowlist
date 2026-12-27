@@ -18,7 +18,12 @@ import type {
 } from '@gcp-backstage/backstage-plugin-gcp-core-node';
 import type { Stores } from '../database/stores';
 import type { ChangeLedger } from './ledger';
-import type { ChangeLock, ChangeSubmitter } from './submitChanges';
+import {
+  branchInWords,
+  ChangeLock,
+  ChangeSubmitter,
+  FILE_CHANGED,
+} from './submitChanges';
 
 const ACTION = `${GCP_API_ALLOWLIST_PLUGIN_ID}.exception`;
 
@@ -29,7 +34,7 @@ export function createExceptionDecisions(options: {
   audit: Pick<AuditLog, 'append'>;
   lock: ChangeLock;
   /** Absent when `gitops.targetRepoUrl` is not set: nothing can be approved. */
-  submitter?: Pick<ChangeSubmitter, 'openException'>;
+  submitter?: Pick<ChangeSubmitter, 'openException' | 'exceptionState'>;
   catalog: () => LoadedCatalog | undefined;
   itsm: GcpItsmHook;
   /** `itsm.recordExceptionDecisions`. */
@@ -209,39 +214,112 @@ export function createExceptionDecisions(options: {
     expiresAt: Date | undefined,
     audit: AuditLog,
   ): Promise<Awaited<ReturnType<ChangeSubmitter['openException']>>> {
-    if (request.mrId) {
+    // Already opened by an approval that failed afterwards: that one, unless somebody closed it since.
+    if (request.mrId && (await stateOf(request)) !== 'closed') {
       return {
         outcome: 'opened',
         mrId: request.mrId,
         mrUrl: request.mrUrl,
       };
     }
-    const opened = await options.submitter!.openException({
-      projectId: request.projectId,
-      environment: request.environment,
-      requesterEmail: request.actorEmail,
-      adminEmail: admin,
-      service,
-      requestId: request.id,
-      expiresAt,
-      dryRun: options.dryRun,
-      audit,
-    });
-    if (opened.outcome === 'opened') {
-      await options.ledger.transaction(tx =>
-        tx.changes.update(
+    /** Keeps what is known of the merge request on the waiting request. */
+    const keep = (update: { branch?: string; mrId?: string; mrUrl?: string }) =>
+      options.ledger.transaction(async tx => {
+        await tx.changes.update(
           request.id,
-          {
-            branch: opened.branch,
-            mrId: opened.mrId,
-            mrUrl: opened.mrUrl,
-            now: now(),
-          },
+          { ...update, now: now() },
           { fromStatus: 'PENDING_APPROVAL' },
-        ),
-      );
+        );
+      });
+    let noted = false;
+    let opened: Awaited<ReturnType<ChangeSubmitter['openException']>>;
+    try {
+      opened = await options.submitter!.openException({
+        projectId: request.projectId,
+        environment: request.environment,
+        requesterEmail: request.actorEmail,
+        adminEmail: admin,
+        service,
+        requestId: request.id,
+        expiresAt,
+        dryRun: options.dryRun,
+        audit,
+        onWrite: async branch => {
+          noted = !request.branch;
+          await keep({ branch });
+        },
+      });
+    } catch (error) {
+      // The file had moved: the provider wrote nothing, there is no branch to remember. Else it may have.
+      const reason = (error as { details?: { reason?: unknown } })?.details
+        ?.reason;
+      if (noted && reason === FILE_CHANGED) await keep({ branch: '' });
+      throw error;
+    }
+    if (opened.outcome === 'opened') {
+      await keep({
+        branch: opened.branch,
+        mrId: opened.mrId,
+        mrUrl: opened.mrUrl,
+      });
     }
     return opened;
+  }
+
+  /** What the forge says; unread, the merge request counts as open. */
+  async function stateOf(request: ChangeRequestView) {
+    try {
+      return await options.submitter!.exceptionState({
+        ...request,
+        mrId: request.mrId!,
+      });
+    } catch {
+      return 'open';
+    }
+  }
+
+  const refusedFor = (
+    reason: string,
+    request: ChangeRequestView,
+    words: string,
+  ) =>
+    new GcpCoreError(
+      'CONFLICT',
+      `${words} (branch ${branchInWords(request.branch ?? '')})`,
+      { reason },
+    );
+
+  /**
+   * Proposed, pending an operator decision: a request is rejected only when no merge request of its approval can
+   * still be merged, so that the requester never reads "rejected" while the change may happen.
+   */
+  async function assertNothingLeftOpen(
+    request: ChangeRequestView,
+    saidClosed: boolean | undefined,
+  ) {
+    if (request.mrId) {
+      const state = options.submitter ? await stateOf(request) : 'open';
+      if (state === 'merged') {
+        throw refusedFor(
+          'merge-request-merged',
+          request,
+          'the merge request of an earlier approval is merged: approve the request to record it',
+        );
+      }
+      if (state !== 'closed') {
+        throw refusedFor(
+          'merge-request-open',
+          request,
+          'the merge request of an earlier approval is open: close it, then reject',
+        );
+      }
+    } else if (request.branch && !saidClosed) {
+      throw refusedFor(
+        'merge-request-unknown',
+        request,
+        'an earlier approval may have opened a merge request: check that none of its branch is open or merged, then say so',
+      );
+    }
   }
 
   /** `APPLIED` only when the live state shows the API (ADR 0007); unread, it is merged and no more. */
@@ -278,7 +356,7 @@ export function createExceptionDecisions(options: {
   async function approve(
     admin: string,
     id: string,
-    body: { expiresAt?: string },
+    body: { expiresAt: string | null },
   ): Promise<ExceptionDecisionResponse> {
     const expiresAt = body.expiresAt ? new Date(body.expiresAt) : undefined;
     if (expiresAt && expiresAt <= now()) {
@@ -294,7 +372,16 @@ export function createExceptionDecisions(options: {
         );
       }
       const [service] = request.apisToEnable;
-      assertStillRestricted(request, service);
+      // What is already written is recorded whatever the catalog says by now.
+      if (!request.mrId) assertStillRestricted(request, service);
+      // A dry run would read as "rejected" while the change of an earlier approval may still be merged.
+      if (options.dryRun && (request.mrId || request.branch)) {
+        throw refusedFor(
+          'merge-request-open',
+          request,
+          'writes are off and an earlier approval left a merge request: turn them on to record it, or close it and reject',
+        );
+      }
       const held: AuditEntry[] = [];
       let opened: Awaited<ReturnType<ChangeSubmitter['openException']>>;
       try {
@@ -401,9 +488,10 @@ export function createExceptionDecisions(options: {
   async function reject(
     admin: string,
     id: string,
-    body: { reason: string },
+    body: { reason: string; mergeRequestClosed?: boolean },
   ): Promise<ExceptionDecisionResponse> {
     return decide(admin, id, async request => {
+      await assertNothingLeftOpen(request, body.mergeRequestClosed);
       await record(
         request,
         { status: 'REJECTED', decisionReason: body.reason, now: now() },
@@ -417,6 +505,9 @@ export function createExceptionDecisions(options: {
             details: {
               requestId: request.id,
               service: request.apisToEnable[0],
+              ...(request.branch && !request.mrId
+                ? { mergeRequestClosed: true }
+                : {}),
             },
           });
         },

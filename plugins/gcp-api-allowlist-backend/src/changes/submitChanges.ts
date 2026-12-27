@@ -127,6 +127,14 @@ function branchLeft(
   );
 }
 
+/**
+ * A branch as a sentence can carry it: gcp-core's error filter replaces a run of 32 characters or more, so its
+ * parts are then told apart.
+ */
+export function branchInWords(branch: string) {
+  return redactText(branch) === branch ? branch : branch.split('/').join(' / ');
+}
+
 /** Without a ledger (tests of other modules): the writes run one after the other, with no transaction. */
 export function directLedger(
   changes: Pick<ChangeStore, 'create' | 'update'>,
@@ -250,7 +258,7 @@ export type AutoMergeRefusal =
   | 'file-unversioned'
   | 'not-announced';
 
-const FILE_CHANGED = 'file-changed';
+export const FILE_CHANGED = 'file-changed';
 
 const fileChanged = () =>
   new GcpCoreError(
@@ -1472,6 +1480,8 @@ export function createChangeSubmitter(options: {
     /** Shadow mode or sample data: the repository is read, nothing is opened. */
     dryRun: boolean;
     audit: AuditLog;
+    /** Called with the branch just before anything is written on it, so that it is never lost. */
+    onWrite: (branch: string) => Promise<void>;
   }): Promise<{
     outcome: 'opened' | 'dry-run' | 'already-enabled';
     branch?: string;
@@ -1533,7 +1543,8 @@ export function createChangeSubmitter(options: {
       warnings: [],
     };
     // One branch per request, whatever the file holds: approving again cannot open a second merge request.
-    const branch = `${settings.branchPrefix}/exception-${projectId}-${input.requestId}`;
+    // One branch per request, whatever the file holds.
+    const branch = `${settings.branchPrefix}/${projectId}/exception-${input.requestId}`;
     const openInput = (): OpenInput =>
       changeInput({
         projectId,
@@ -1566,6 +1577,7 @@ export function createChangeSubmitter(options: {
     }
     /** The provider's own refusals, told as for a change; a taken branch is this request's earlier attempt. */
     const open = async () => {
+      await input.onWrite(branch);
       try {
         return await options.gitops.openChangeRequest(openInput());
       } catch (error) {
@@ -1578,7 +1590,9 @@ export function createChangeSubmitter(options: {
         if (details?.reason === 'branch_exists') {
           throw new GcpCoreError(
             'CONFLICT',
-            `an earlier approval of request ${input.requestId} left its branch: merge or close its merge request and delete the branch, then approve again`,
+            `an earlier approval left the branch ${branchInWords(
+              branch,
+            )}: merge or close its merge request and delete the branch, then approve again`,
             { reason: 'merge-request-exists' },
           );
         }
@@ -1623,7 +1637,21 @@ export function createChangeSubmitter(options: {
     };
   }
 
-  return { submit, preview, openException };
+  /** What the forge says of the change request opened for an exception. */
+  function exceptionState(request: {
+    mrId: string;
+    mrUrl?: string;
+    branch?: string;
+  }) {
+    return options.gitops.getChangeRequestState({
+      repository: settings.repository,
+      id: request.mrId,
+      url: request.mrUrl ?? '',
+      branch: request.branch ?? '',
+    });
+  }
+
+  return { submit, preview, openException, exceptionState };
 }
 
 export type ChangeSubmitter = ReturnType<typeof createChangeSubmitter>;

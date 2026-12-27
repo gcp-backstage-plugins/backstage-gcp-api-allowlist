@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { ReactNode, useCallback, useEffect, useRef } from 'react';
 import {
   Alert,
   Button,
@@ -101,21 +101,65 @@ export function Dialog(props: {
 
 const DATE_CLASS = 'gcp-api-allowlist-date';
 
-/** A day, typed or picked from a calendar, as `YYYY-MM-DD`; empty while incomplete. */
+/** What a date field holds: a whole day (`YYYY-MM-DD`), nothing, or a day begun and not finished. */
+export type DateEntry =
+  | { state: 'empty' | 'incomplete' }
+  | { state: 'day'; day: string };
+
+/**
+ * A day, typed or picked from a calendar. A day begun and not finished is said as such, never taken for none: the
+ * library gives a value for a whole date only, and may keep the last one while a part is erased, so the parts
+ * themselves are read.
+ */
 export function DateField(props: {
   label: string;
-  onChange: (day: string) => void;
+  onChange: (entry: DateEntry) => void;
 }) {
+  const box = useRef<HTMLDivElement>(null);
+  const day = useRef('');
+  const last = useRef('empty');
+  const { onChange } = props;
+  const report = useCallback(() => {
+    const parts = [
+      ...(box.current?.querySelectorAll('[role="spinbutton"]') ?? []),
+    ];
+    const empty = parts.filter(
+      part => part.getAttribute('aria-valuetext') === 'Empty',
+    ).length;
+    let entry: DateEntry = { state: 'incomplete' };
+    if (empty === parts.length) entry = { state: 'empty' };
+    else if (empty === 0 && day.current) {
+      entry = { state: 'day', day: day.current };
+    }
+    const key = entry.state === 'day' ? entry.day : entry.state;
+    if (key === last.current) return;
+    last.current = key;
+    onChange(entry);
+  }, [onChange]);
+  useEffect(() => {
+    const node = box.current;
+    if (!node) return undefined;
+    const observer = new MutationObserver(report);
+    observer.observe(node, {
+      subtree: true,
+      attributes: true,
+      attributeFilter: ['aria-valuetext'],
+    });
+    return () => observer.disconnect();
+  }, [report]);
   return (
-    <>
+    <div ref={box}>
       {/* The library's empty segments reach 4.03:1 in the dark theme (axe: 4.5:1 is needed). */}
       <style>{`.${DATE_CLASS} [role='spinbutton'][aria-valuetext='Empty'] { color: var(--bui-fg-primary); }`}</style>
       <DatePicker
         className={DATE_CLASS}
         label={props.label}
         granularity="day"
-        onChange={value => props.onChange(value ? value.toString() : '')}
+        onChange={value => {
+          day.current = value ? value.toString() : '';
+          report();
+        }}
       />
-    </>
+    </div>
   );
 }
