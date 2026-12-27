@@ -364,6 +364,29 @@ dry run against an IaC file made up from the simulated services, and the page sa
 **Outputs**: `yarn.lock` pins the commit. **Stop and ask the operator if**: the build machines cannot reach
 `github.com`, or company policy forbids dependencies built at install time.
 
+## The navigation entry: rename, move, hide
+
+An app that discovers plugins (new frontend system) lists the page as **API allowlist** as soon as you upgrade, for
+every user (the page itself shows only what their permissions allow).
+
+```yaml
+# app-config.yaml: rename it, or serve the page at another path
+app:
+  extensions:
+    - page:gcp-api-allowlist:
+        config:
+          title: Cloud APIs
+          path: /cloud-apis
+```
+
+To place it elsewhere in the sidebar or hide the entry while keeping the page, take it in your app's navigation
+(`packages/app/src/modules/nav/Sidebar.tsx` in a new application): `nav.take('page:gcp-api-allowlist')` where you want
+it shown, or alone, without rendering it, to hide it. `- page:gcp-api-allowlist: false` under `app.extensions` removes
+the page itself.
+
+With `gcpApiAllowlist.simulated: true`, or gcp-core's `clients.mode: simulated` (its default), the states of the APIs
+and the drift are **invented**, whatever the projects: the page, the API (`sampleData: true`) and the start log say so.
+
 ## Phase 6. Verify
 
 1. `GET /api/gcp-api-allowlist/v1/health` answers `"status": "ok"`, with `shadowMode`, the `modes` in use and one code

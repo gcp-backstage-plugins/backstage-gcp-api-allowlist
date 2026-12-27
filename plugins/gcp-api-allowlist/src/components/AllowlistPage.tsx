@@ -224,6 +224,13 @@ export function AllowlistPage() {
           <Text as="h1" variant="title-medium" weight="bold">
             GCP API allowlist
           </Text>
+          {projects.response?.sampleData && (
+            <Alert
+              status="warning"
+              icon
+              title="Sample data: the states of the APIs and the drift shown here are invented by a simulator, whatever the project."
+            />
+          )}
           {shadowMode && (
             <Alert
               status="warning"

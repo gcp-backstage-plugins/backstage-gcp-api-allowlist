@@ -1,4 +1,4 @@
-import { useId, useMemo, useState } from 'react';
+import { useId, useMemo, useState, useSyncExternalStore } from 'react';
 import {
   ApiActionReason,
   ApiState,
@@ -263,6 +263,22 @@ const COLUMNS = [
 ];
 const TABLE_STYLE = { tableLayout: 'fixed', minWidth: '42rem' } as const;
 
+/** On a phone the other three move under the name, so that the action shows without sideways scrolling. */
+const NARROW_COLUMNS = [{ name: 'API' }, { name: 'Action', width: '45%' }];
+const NARROW = '(max-width: 600px)';
+
+function useNarrow() {
+  const query = () => window.matchMedia?.(NARROW);
+  return useSyncExternalStore(
+    onChange => {
+      const media = query();
+      media?.addEventListener('change', onChange);
+      return () => media?.removeEventListener('change', onChange);
+    },
+    () => Boolean(query()?.matches),
+  );
+}
+
 /**
  * The categorized switchboard (spec §4.2 item 2): a switch for `allowed`, "Request exception" for `restricted`,
  * locked off for `forbidden`, locked on for `locked`, "Not in the catalog" for an enabled API absent from the
@@ -276,6 +292,8 @@ export function Switchboard(props: {
   onStage: (service: string, enable: boolean | undefined) => void;
   onRequestException: (row: MergedApiRow) => void;
 }) {
+  const narrow = useNarrow();
+  const columns = narrow ? NARROW_COLUMNS : COLUMNS;
   const [filters, setFilters] = useState<Filters>({
     search: '',
     tier: '',
@@ -344,9 +362,14 @@ export function Switchboard(props: {
             {category}
           </Text>
           <Box style={{ overflowX: 'auto' }}>
-            <TableRoot aria-label={category} style={TABLE_STYLE}>
+            <TableRoot
+              // The columns of a table do not change under it: another layout is another table.
+              key={narrow ? 'narrow' : 'wide'}
+              aria-label={category}
+              style={narrow ? { tableLayout: 'fixed' } : TABLE_STYLE}
+            >
               <TableHeader>
-                {COLUMNS.map((c, i) => (
+                {columns.map((c, i) => (
                   <Column
                     key={c.name}
                     id={c.name}
@@ -362,6 +385,34 @@ export function Switchboard(props: {
                   const staged = props.staged[row.service];
                   const docs = httpsUrl(row.docsUrl);
                   const rowWarnings = warningsOf(row.service);
+                  const tier = (
+                    <>
+                      {row.tier === 'uncataloged' ? (
+                        <StatusChip
+                          status="red"
+                          wrap
+                          label={statusLabel('UNCATALOGED_DRIFT')}
+                        />
+                      ) : (
+                        <Text>{row.tier}</Text>
+                      )}
+                      {row.costImpact && <Text> · cost {row.costImpact}</Text>}
+                    </>
+                  );
+                  const state = (
+                    <>
+                      <Text as="div">{STATE_TEXT[row.state]}</Text>
+                      {row.drift && (
+                        <Text as="div">{driftText(row.drift)}</Text>
+                      )}
+                    </>
+                  );
+                  const request = (
+                    <>
+                      <PendingChip row={row} />
+                      {staged !== undefined && <Text> staged</Text>}
+                    </>
+                  );
                   return (
                     <Row
                       key={row.service}
@@ -390,6 +441,13 @@ export function Switchboard(props: {
                               Depends on {row.dependencies.join(', ')}
                             </Text>
                           )}
+                          {narrow && (
+                            <Box>
+                              <Box>Tier: {tier}</Box>
+                              <Box>State: {state}</Box>
+                              {request}
+                            </Box>
+                          )}
                           {docs && (
                             <Link
                               href={docs}
@@ -410,30 +468,9 @@ export function Switchboard(props: {
                           )}
                         </Box>
                       </Cell>
-                      <Cell>
-                        {row.tier === 'uncataloged' ? (
-                          <StatusChip
-                            status="red"
-                            wrap
-                            label={statusLabel('UNCATALOGED_DRIFT')}
-                          />
-                        ) : (
-                          <Text>{row.tier}</Text>
-                        )}
-                        {row.costImpact && (
-                          <Text> · cost {row.costImpact}</Text>
-                        )}
-                      </Cell>
-                      <Cell>
-                        <Text as="div">{STATE_TEXT[row.state]}</Text>
-                        {row.drift && (
-                          <Text as="div">{driftText(row.drift)}</Text>
-                        )}
-                      </Cell>
-                      <Cell>
-                        <PendingChip row={row} />
-                        {staged !== undefined && <Text> staged</Text>}
-                      </Cell>
+                      {!narrow && <Cell>{tier}</Cell>}
+                      {!narrow && <Cell>{state}</Cell>}
+                      {!narrow && <Cell>{request}</Cell>}
                       <Cell>
                         <Flex direction="column" align="start" gap="1">
                           <Control

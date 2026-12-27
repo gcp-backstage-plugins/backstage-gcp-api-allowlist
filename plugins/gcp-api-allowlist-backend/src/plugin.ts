@@ -158,6 +158,19 @@ export const gcpApiAllowlistPlugin = createBackendPlugin({
             )}); turn shadow mode back on or configure the real providers`,
           );
         }
+        // The live states and the drift come from a simulator: this plugin's, or gcp-core's clients (its default).
+        const sampleData =
+          settings.simulated ||
+          deps.gcpCore.settings.clientsMode === 'simulated';
+        if (sampleData) {
+          logger.warn(
+            `${GCP_API_ALLOWLIST_PLUGIN_ID}: sample data: the API states and the drift are invented, whatever the projects (${
+              settings.simulated
+                ? `${GCP_API_ALLOWLIST_CONFIG_ROOT}.simulated`
+                : 'gcpCore.clients.mode'
+            } is simulated)`,
+          );
+        }
         const modes: Record<string, string> = {
           projects: deps.gcpCore.projects.id,
           serviceUsage: settings.simulated ? 'simulated' : 'gcp-core',
@@ -427,6 +440,7 @@ export const gcpApiAllowlistPlugin = createBackendPlugin({
                 }
               : {}),
             catalog: () => catalogSync.current(),
+            sampleData,
             syncCatalog,
             refreshCatalog: () => catalogSync.refresh(),
             logger,
