@@ -405,7 +405,7 @@ access to the project in gcp-core. Give the permission to the administrators onl
 - **Reject** needs a reason, which the requester reads in the history of the project.
 - The requester is told through gcp-core's notification provider (`gcpCore.notifications`); nothing is sent in shadow
   mode.
-- Proposed, pending a decision of the operator (`docs/DECISIONS.md`, `exceptions.self-approval`): nobody decides their
+- Proposed, pending a decision of the operator (`docs/DECISIONS.md`, proposed `exceptions.self-approval`): nobody decides their
   own request.
 
 ## Phase 6. Verify
