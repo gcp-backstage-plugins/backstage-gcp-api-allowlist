@@ -101,17 +101,24 @@ export function Dialog(props: {
   );
 }
 
+const DATE_CLASS = 'gcp-api-allowlist-date';
+
 /** A day, typed or picked from a calendar, as `YYYY-MM-DD`; empty while incomplete. */
 export function DateField(props: {
   label: string;
   onChange: (day: string) => void;
 }) {
   return (
-    <DatePicker
-      label={props.label}
-      granularity="day"
-      onChange={value => props.onChange(value ? value.toString() : '')}
-    />
+    <>
+      {/* The library's empty segments reach 4.03:1 in the dark theme (axe: 4.5:1 is needed). */}
+      <style>{`.${DATE_CLASS} [role='spinbutton'][aria-valuetext='Empty'] { color: var(--bui-fg-primary); }`}</style>
+      <DatePicker
+        className={DATE_CLASS}
+        label={props.label}
+        granularity="day"
+        onChange={value => props.onChange(value ? value.toString() : '')}
+      />
+    </>
   );
 }
 
