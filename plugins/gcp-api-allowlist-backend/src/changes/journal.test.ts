@@ -50,6 +50,30 @@ describe('the journal', () => {
     ]);
   });
 
+  it('never gives an entry the merge request of another project', async () => {
+    const other = {
+      id: '4',
+      projectId: `${SEEDED}-2`,
+      branch: 'change/one',
+      mrUrl: 'https://git.example.com/mr/4',
+    } as ChangeRequest;
+    const a = setup([other]);
+    await a.audit.append(
+      entry({ details: { requestId: '4', branch: 'change/one' } }),
+    );
+    const { items } = await a.journal.list({}, 1, 10);
+    expect(items[0].mrUrl).toBeUndefined();
+  });
+
+  it('exports what was written before it began, and no later', async () => {
+    const a = setup();
+    await a.audit.append(entry());
+    await a.audit.append(entry({ occurredAt: new Date(Date.now() + 60_000) }));
+    expect(
+      await a.csv({ action: 'gcp-api-allowlist.change.open' }),
+    ).toHaveLength(2);
+  });
+
   it('exports up to the last day asked, not up to now', async () => {
     const a = setup();
     await a.audit.append(entry());

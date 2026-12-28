@@ -1,5 +1,6 @@
 // The administrator's view (spec §4.3, #21): the queue of exception requests and their decisions.
 import {
+  act,
   fireEvent,
   render,
   screen,
@@ -8,7 +9,10 @@ import {
 } from '@testing-library/react';
 import { TestApiProvider } from '@backstage/test-utils';
 import { MemoryRouter } from 'react-router-dom';
-import { gcpApiAllowlistApiRef } from '../api/AllowlistClient';
+import {
+  AllowlistApiError,
+  gcpApiAllowlistApiRef,
+} from '../api/AllowlistClient';
 import { historyItem, ID_A, mockApi, request } from '../testing/fixtures';
 import { AllowlistPage } from './AllowlistPage';
 
@@ -161,6 +165,96 @@ describe('the administration view', () => {
       expect(a.dialog).toHaveTextContent('The last day is incomplete.'),
     );
     expect(a.send).toBeDisabled();
+  });
+
+  // The library says an empty part in the browser's language: nothing may be read from that word.
+  describe.each([
+    ['fr-FR', 'Vide'],
+    ['de-DE', 'Leer'],
+  ])('in a %s browser', (locale, empty) => {
+    /** The library follows the browser's language while a component listens: said once the field is there. */
+    const speak = (language: string) => {
+      const spy = jest
+        .spyOn(window.navigator, 'language', 'get')
+        .mockReturnValue(language);
+      act(() => {
+        window.dispatchEvent(new Event('languagechange'));
+      });
+      spy.mockRestore();
+    };
+
+    it('never sends the former date once a part of it is erased, and takes an erased date for none', async () => {
+      const a = await approving();
+      a.choose(/Ends after a day/);
+      speak(locale);
+      expect(a.segments()[0]).toHaveAttribute('aria-valuetext', empty);
+      for (const segment of a.segments()) a.press(segment, 'ArrowUp');
+      await waitFor(() => expect(a.send).toBeEnabled());
+      const erase = (segment: HTMLElement) => {
+        for (let i = 0; i < 4; i++) a.press(segment, 'Backspace');
+      };
+      erase(a.segments()[0]);
+      await waitFor(() =>
+        expect(a.dialog).toHaveTextContent('The last day is incomplete.'),
+      );
+      expect(a.send).toBeDisabled();
+      a.segments().forEach(erase);
+      await waitFor(() =>
+        expect(a.dialog).toHaveTextContent('Give the last day.'),
+      );
+      expect(a.send).toBeDisabled();
+      expect(a.api.approveException).not.toHaveBeenCalled();
+      speak('en-US');
+    });
+  });
+
+  it('offers the confirmation when the server cannot read the merge request', async () => {
+    const reject = jest
+      .fn()
+      .mockRejectedValueOnce(
+        new AllowlistApiError(
+          'CONFLICT',
+          'the merge request cannot be read',
+          409,
+          { reason: 'merge-request-unreadable' },
+        ),
+      )
+      .mockResolvedValue({ request: asked('7', { status: 'REJECTED' }) });
+    open(
+      admin({
+        rejectException: reject,
+        listExceptions: jest.fn(async () => ({
+          items: [
+            asked('7', {
+              branch: 'backstage/api-allowlist/proj/exception-7',
+              mrId: '1',
+              mrUrl: 'https://git.example.com/mr/1',
+            }),
+          ],
+          total: 1,
+        })),
+      }),
+    );
+    fireEvent.click(
+      within(await row()).getByRole('button', { name: /^Reject/ }),
+    );
+    const dialog = await screen.findByRole('dialog');
+    fireEvent.change(within(dialog).getByRole('textbox', { name: /Reason/ }), {
+      target: { value: 'no' },
+    });
+    expect(within(dialog).queryByRole('checkbox')).not.toBeInTheDocument();
+    const send = within(dialog).getByRole('button', { name: 'Reject' });
+    fireEvent.click(send);
+    const checkbox = await within(dialog).findByRole('checkbox');
+    expect(send).toBeDisabled();
+    fireEvent.click(checkbox);
+    fireEvent.click(send);
+    await waitFor(() =>
+      expect(reject).toHaveBeenLastCalledWith('7', {
+        reason: 'no',
+        mergeRequestClosed: true,
+      }),
+    );
   });
 
   it('says that a merge request is already open before a rejection, with its address', async () => {

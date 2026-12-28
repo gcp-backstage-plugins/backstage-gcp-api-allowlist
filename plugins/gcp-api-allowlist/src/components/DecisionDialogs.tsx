@@ -183,8 +183,9 @@ export function RejectDialog(props: DecisionProps) {
   const [checked, setChecked] = useState(false);
   const blank = reason.trim().length === 0;
   const { mrUrl, mrId, branch } = props.request;
-  // An earlier approval failed half way, and its merge request cannot be looked up.
-  const unfound = !mrId && Boolean(branch);
+  // An earlier approval failed half way, and its merge request cannot be looked up, or read.
+  const [unreadable, setUnreadable] = useState(false);
+  const unfound = unreadable || (!mrId && Boolean(branch));
   return (
     <Dialog
       title="Reject the exception"
@@ -200,10 +201,17 @@ export function RejectDialog(props: DecisionProps) {
             onPress={() =>
               send(
                 () =>
-                  api.rejectException(props.request.id, {
-                    reason: reason.trim(),
-                    ...(unfound ? { mergeRequestClosed: true } : {}),
-                  }),
+                  api
+                    .rejectException(props.request.id, {
+                      reason: reason.trim(),
+                      ...(unfound ? { mergeRequestClosed: true } : {}),
+                    })
+                    .catch(e => {
+                      if (e?.details?.reason === 'merge-request-unreadable') {
+                        setUnreadable(true);
+                      }
+                      throw e;
+                    }),
                 () => 'Rejected: the requester reads your reason.',
               )
             }
@@ -230,11 +238,12 @@ export function RejectDialog(props: DecisionProps) {
             )}
           </Box>
         )}
-        {unfound && (
+        {unfound && branch && (
           <Box style={WRAPPED}>
             <Text as="p">
               An earlier approval may have opened a merge request from the
-              branch <code>{branch}</code>, whose address was lost.
+              branch <code>{branch}</code>,{' '}
+              {unreadable ? 'which cannot be read.' : 'whose address was lost.'}
             </Text>
             <Checkbox isSelected={checked} onChange={setChecked}>
               I have checked that no merge request of this branch is open or

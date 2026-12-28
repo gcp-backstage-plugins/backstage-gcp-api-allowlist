@@ -405,7 +405,8 @@ access to the project in gcp-core. Give the permission to the administrators onl
   request of that branch (`<branchPrefix>/<project>/exception-<request id>`), delete the branch, and approve again.
 - Such a request is **not rejected while its merge request can still be merged** (proposed, `docs/DECISIONS.md`
   `exceptions.reject-open-merge-request`): close the merge request first; once merged, approve to record it. With its
-  address lost, the administrator confirms that none of the branch is open or merged. The plugin closes nothing itself.
+  address lost, or when it cannot be read (deleted, or the forge unreachable), the administrator confirms that none of
+  the branch is open or merged. The plugin closes nothing itself.
 - **Reject** needs a reason, which the requester reads in the history of the project.
 - The requester is told through gcp-core's notification provider (`gcpCore.notifications`); nothing is sent in shadow
   mode.
