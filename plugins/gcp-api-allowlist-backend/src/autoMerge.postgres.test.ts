@@ -841,7 +841,12 @@ describeWithPostgres('auto-merge of allowed-tier change requests (#34)', () => {
       expect(await mayMerge(a)).toBe(true);
       expect(a.forge.opened).toEqual([]);
       expect((await a.history()).body.items).toEqual([]);
-      expect(await a.knex('api_audit_log').select()).toEqual([]);
+      // The catalog sync of the set-up is the only entry: a preview records nothing.
+      expect(
+        await a
+          .knex('api_audit_log')
+          .whereNot({ action: 'gcp-api-allowlist.catalog.sync' }),
+      ).toEqual([]);
     });
 
     it('asks the forge about the open request, not the stored status', async () => {
