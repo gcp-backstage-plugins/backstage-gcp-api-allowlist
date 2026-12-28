@@ -100,6 +100,31 @@ export interface AllowlistClientDeps {
 
 const JSON_HEADERS = { 'Content-Type': 'application/json' };
 
+const post = (body: object): RequestInit => ({
+  method: 'POST',
+  headers: JSON_HEADERS,
+  body: JSON.stringify(body),
+});
+
+/** The error of a refused call, as the backend tells it. */
+async function refusal(res: Response, body?: unknown) {
+  const told = body ?? (await res.json().catch(() => undefined));
+  const error = (told as Partial<ApiErrorBody> | undefined)?.error;
+  if (error && typeof error.code === 'string') {
+    return new AllowlistApiError(
+      error.code,
+      error.message ?? error.code,
+      res.status,
+      error.details,
+    );
+  }
+  return new AllowlistApiError(
+    'UNAVAILABLE',
+    `the allowlist backend answered HTTP ${res.status}`,
+    res.status,
+  );
+}
+
 /**
  * REST client through Backstage discovery and the authenticated fetch. Request bodies are validated with the
  * contract's Zod schemas before they leave the browser; the backend validates them again.
@@ -239,31 +264,6 @@ export class GcpApiAllowlistClient implements GcpApiAllowlistApi {
     if (res.ok) return body as T;
     throw await refusal(res, body ?? {});
   }
-}
-
-const post = (body: object): RequestInit => ({
-  method: 'POST',
-  headers: JSON_HEADERS,
-  body: JSON.stringify(body),
-});
-
-/** The error of a refused call, as the backend tells it. */
-async function refusal(res: Response, body?: unknown) {
-  const told = body ?? (await res.json().catch(() => undefined));
-  const error = (told as Partial<ApiErrorBody> | undefined)?.error;
-  if (error && typeof error.code === 'string') {
-    return new AllowlistApiError(
-      error.code,
-      error.message ?? error.code,
-      res.status,
-      error.details,
-    );
-  }
-  return new AllowlistApiError(
-    'UNAVAILABLE',
-    `the allowlist backend answered HTTP ${res.status}`,
-    res.status,
-  );
 }
 
 function invalid(): Promise<never> {
