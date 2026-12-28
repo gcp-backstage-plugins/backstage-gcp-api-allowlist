@@ -278,8 +278,8 @@ export interface ExceptionQueueResponse {
 
 /** Body of `POST /v1/super/exceptions/:id/approve`. @public */
 export const approveExceptionSchema = z.strictObject({
-  /** When the exception ends; none: it does not. */
-  expiresAt: z.iso.datetime().optional(),
+  /** When the exception ends; `null`: it does not. Said, never assumed from a missing or unreadable date. */
+  expiresAt: z.iso.datetime().nullable(),
 });
 
 /** @public */
@@ -288,6 +288,11 @@ export type ApproveException = z.infer<typeof approveExceptionSchema>;
 /** Body of `POST /v1/super/exceptions/:id/reject`. @public */
 export const rejectExceptionSchema = z.strictObject({
   reason: z.string().trim().min(1).max(MAX_REASON_LENGTH),
+  /**
+   * For a request whose approval may have left a merge request that cannot be found again: the administrator has
+   * checked that none of its branch is open or merged.
+   */
+  mergeRequestClosed: z.boolean().optional(),
 });
 
 /** @public */
@@ -311,13 +316,17 @@ export const auditFilterSchema = z.strictObject({
   to: day.optional(),
 });
 
-/** `GET /v1/super/audit`. @public */
+/**
+ * Body of `POST /v1/super/audit/search`: a person is filtered by their address, which never goes in a URL.
+ *
+ * @public
+ */
 export const auditQuerySchema = auditFilterSchema.extend({
   page: z.coerce.number().int().min(1).max(100_000).default(1),
   pageSize: z.coerce.number().int().min(1).max(100).default(50),
 });
 
-/** `GET /v1/super/audit.csv`. @public */
+/** Body of `POST /v1/super/audit/export`. @public */
 export const auditExportSchema = auditFilterSchema.extend({
   delimiter: z.enum([',', ';']).default(','),
 });

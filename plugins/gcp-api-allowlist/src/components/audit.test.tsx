@@ -115,7 +115,85 @@ describe('the audit log', () => {
       expect(api.listAudit).toHaveBeenCalledWith({ ...filter, page: 1 }),
     );
     fireEvent.click(screen.getByRole('button', { name: 'Export CSV' }));
-    await waitFor(() => expect(api.auditCsvUrl).toHaveBeenCalledWith(filter));
+    await waitFor(() => expect(api.exportAudit).toHaveBeenCalledWith(filter));
+  });
+
+  it('goes back to the first page when a filter changes', async () => {
+    const api = admin({
+      listAudit: jest.fn(async () => ({
+        items: [entry],
+        total: 120,
+        actions: [],
+      })),
+    });
+    open(api);
+    fireEvent.click(await screen.findByRole('button', { name: 'Next page' }));
+    await waitFor(() =>
+      expect(api.listAudit).toHaveBeenCalledWith({ page: 2 }),
+    );
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Project' }), {
+      target: { value: 'x' },
+    });
+    await waitFor(() =>
+      expect(api.listAudit).toHaveBeenLastCalledWith({ project: 'x', page: 1 }),
+    );
+  });
+
+  it('links a merge request by HTTPS only', async () => {
+    open(
+      admin({
+        listAudit: jest.fn(async () => ({
+          items: [{ ...entry, mrUrl: 'http://git.example.com/mr/1' }],
+          total: 1,
+          actions: [],
+        })),
+      }),
+    );
+    await screen.findByText('dev@example.com');
+    expect(
+      screen.queryByRole('link', { name: 'MR/PR' }),
+    ).not.toBeInTheDocument();
+  });
+
+  const type = (name: string, keys: number) => {
+    const group = screen.getByRole('group', { name });
+    for (const segment of within(group)
+      .getAllByRole('spinbutton')
+      .slice(0, keys)) {
+      fireEvent.keyDown(segment, { key: 'ArrowUp' });
+      fireEvent.keyUp(segment, { key: 'ArrowUp' });
+    }
+  };
+
+  it('says that a date is incomplete, and neither lists nor exports as if it were not there', async () => {
+    const api = admin();
+    open(api);
+    await screen.findByText('dev@example.com');
+    type('From (UTC)', 2);
+    expect(
+      await screen.findByText(/From: the date is incomplete/),
+    ).toBeInTheDocument();
+    expect(screen.queryByText('dev@example.com')).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: 'Export CSV' }),
+    ).not.toBeInTheDocument();
+  });
+
+  it('saves the export as a CSV file', async () => {
+    const create = jest.fn(() => 'blob:journal');
+    const revoke = jest.fn();
+    Object.assign(URL, { createObjectURL: create, revokeObjectURL: revoke });
+    const click = jest
+      .spyOn(HTMLAnchorElement.prototype, 'click')
+      .mockImplementation(function saved(this: HTMLAnchorElement) {
+        expect(this.download).toBe('api-allowlist-audit.csv');
+        expect(this.href).toBe('blob:journal');
+      });
+    open(admin());
+    fireEvent.click(await screen.findByRole('button', { name: 'Export CSV' }));
+    await waitFor(() => expect(revoke).toHaveBeenCalledWith('blob:journal'));
+    expect(click).toHaveBeenCalled();
+    click.mockRestore();
   });
 
   it('says that nothing matches', async () => {

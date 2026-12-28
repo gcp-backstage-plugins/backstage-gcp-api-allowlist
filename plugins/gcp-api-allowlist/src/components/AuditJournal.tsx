@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useApi } from '@backstage/core-plugin-api';
 import {
   Box,
+  Button,
   Cell,
   Column,
   Flex,
@@ -15,17 +16,22 @@ import {
   Text,
 } from '@backstage/ui';
 import {
+  AuditFilter,
   GCP_API_ALLOWLIST_PLUGIN_ID,
   JournalEntry,
   JournalResponse,
 } from '@gcp-backstage/backstage-plugin-gcp-api-allowlist-common';
-import {
-  CsvExportButton,
-  EmptyState,
-} from '@gcp-backstage/backstage-plugin-gcp-core-react';
+import { EmptyState } from '@gcp-backstage/backstage-plugin-gcp-core-react';
 import { gcpApiAllowlistApiRef } from '../api/AllowlistClient';
 import { formatUtc } from './ChangeHistory';
-import { DateField, ErrorPanel, httpsUrl, Pager, WRAPPED } from './shared';
+import {
+  DateEntry,
+  DateField,
+  ErrorPanel,
+  httpsUrl,
+  Pager,
+  WRAPPED,
+} from './shared';
 
 const PAGE_SIZE = 50;
 const EVERY = '__all__';
@@ -34,23 +40,36 @@ const EVERY = '__all__';
 const short = (action: string) =>
   action.replace(`${GCP_API_ALLOWLIST_PLUGIN_ID}.`, '');
 
-/** The CSV of the filtered journal; its address needs discovery, asked once per filter. */
-function Export(props: { filter: Record<string, string> }) {
+/** The CSV of the filtered journal, asked for with the filters in the request, then saved. */
+function Export(props: { filter: AuditFilter }) {
   const api = useApi(gcpApiAllowlistApiRef);
-  const [url, setUrl] = useState<string>();
-  useEffect(() => {
-    let live = true;
-    api.auditCsvUrl(props.filter).then(
-      address => live && setUrl(address),
-      () => live && setUrl(undefined),
-    );
-    return () => {
-      live = false;
-    };
-  }, [api, props.filter]);
-  return url ? (
-    <CsvExportButton url={url} filename="api-allowlist-audit.csv" />
-  ) : null;
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<unknown>();
+  async function save() {
+    setBusy(true);
+    setError(undefined);
+    try {
+      const href = URL.createObjectURL(await api.exportAudit(props.filter));
+      const link = document.createElement('a');
+      link.href = href;
+      link.download = 'api-allowlist-audit.csv';
+      link.click();
+      URL.revokeObjectURL(href);
+    } catch (e) {
+      setError(e);
+    }
+    setBusy(false);
+  }
+  return (
+    <Box>
+      <Button variant="secondary" isPending={busy} onPress={save}>
+        Export CSV
+      </Button>
+      {error !== undefined && (
+        <ErrorPanel title="The export failed" error={error} />
+      )}
+    </Box>
+  );
 }
 
 /** The append-only journal (spec §4.3): filtered and paged by the server, exported as CSV. */
@@ -59,8 +78,12 @@ export function AuditJournal() {
   const [project, setProject] = useState('');
   const [actor, setActor] = useState('');
   const [action, setAction] = useState('');
-  const [from, setFrom] = useState('');
-  const [to, setTo] = useState('');
+  const [from, setFrom] = useState<DateEntry>({ state: 'empty' });
+  const [to, setTo] = useState<DateEntry>({ state: 'empty' });
+  const first = from.state === 'day' ? from.day : '';
+  const last = to.state === 'day' ? to.day : '';
+  // A date that is not applied is said, and nothing is listed as if it had never been typed.
+  const problem = dateProblem(from, to);
   const [page, setPage] = useState(1);
   const [tick, setTick] = useState(0);
   const [journal, setJournal] = useState<JournalResponse>();
@@ -73,14 +96,15 @@ export function AuditJournal() {
           project: project.trim(),
           actor: actor.trim(),
           action,
-          from,
-          to,
+          from: first,
+          to: last,
         }).filter(([, value]) => value),
       ) as Record<string, string>,
-    [project, actor, action, from, to],
+    [project, actor, action, first, last],
   );
 
   useEffect(() => {
+    if (problem) return undefined;
     let live = true;
     api.listAudit({ ...filter, page }).then(
       response => {
@@ -93,16 +117,24 @@ export function AuditJournal() {
     return () => {
       live = false;
     };
-  }, [api, filter, page, tick]);
+  }, [api, filter, page, tick, problem]);
 
-  const narrow = (set: (value: string) => void) => (value: string) => {
-    set(value);
-    setPage(1);
-  };
+  const narrow =
+    <T,>(set: (value: T) => void) =>
+    (value: T) => {
+      set(value);
+      setPage(1);
+    };
   const field = { flex: '1 1 12rem', maxWidth: '16rem' };
 
   let body;
-  if (error !== undefined) {
+  if (problem) {
+    body = (
+      <Text as="p" role="alert">
+        {problem}
+      </Text>
+    );
+  } else if (error !== undefined) {
     body = (
       <ErrorPanel
         title="The audit log cannot be loaded"
@@ -157,21 +189,36 @@ export function AuditJournal() {
         />
         <DateField label="From (UTC)" onChange={narrow(setFrom)} />
         <DateField label="To (UTC)" onChange={narrow(setTo)} />
-        <Export filter={filter} />
+        {!problem && <Export filter={filter} />}
       </Flex>
       <Text as="p" variant="body-small">
         Project and person are matched whole.
       </Text>
       {body}
-      <Pager
-        page={page}
-        total={journal?.total ?? 0}
-        size={PAGE_SIZE}
-        things="entries"
-        onPage={setPage}
-      />
+      {!problem && (
+        <Pager
+          page={page}
+          total={journal?.total ?? 0}
+          size={PAGE_SIZE}
+          things="entries"
+          onPage={setPage}
+        />
+      )}
     </>
   );
+}
+
+/** Why the dates cannot be applied; the server refuses what is not a day. */
+function dateProblem(from: DateEntry, to: DateEntry) {
+  if (from.state === 'incomplete') {
+    return 'From: the date is incomplete. Complete it or clear it.';
+  }
+  if (to.state === 'incomplete') {
+    return 'To: the date is incomplete. Complete it or clear it.';
+  }
+  return from.state === 'day' && to.state === 'day' && from.day > to.day
+    ? 'From is after To.'
+    : undefined;
 }
 
 function Entries(props: { items: JournalEntry[] }) {

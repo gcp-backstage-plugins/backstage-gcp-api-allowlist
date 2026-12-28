@@ -91,6 +91,63 @@ describe('the catalog status', () => {
     expect(screen.getByText(/listed twice/)).toHaveTextContent('line 14');
   });
 
+  it('shows the commit that was refused, beside the active one', async () => {
+    open(
+      admin({
+        getCatalog: jest.fn(async () => ({
+          ...healthy,
+          lastAttempt: {
+            ...healthy.lastAttempt!,
+            commitSha: 'bad999',
+            status: 'kept-last-known-good' as const,
+          },
+        })),
+      }),
+    );
+    expect(await screen.findByText('Refused commit')).toBeInTheDocument();
+    expect(screen.getByText('bad999')).toBeInTheDocument();
+    expect(screen.getByText('abc123def456')).toBeInTheDocument();
+  });
+
+  it('lists the warnings of a catalog that was taken', async () => {
+    open(
+      admin({
+        getCatalog: jest.fn(async () => ({
+          ...healthy,
+          lastAttempt: {
+            ...healthy.lastAttempt!,
+            warnings: [
+              {
+                code: 'schema' as const,
+                path: '/entries/1',
+                message: 'the description is long',
+              },
+            ],
+          },
+        })),
+      }),
+    );
+    expect(await screen.findByText('Warnings (1)')).toBeInTheDocument();
+    expect(screen.getByText(/description is long/)).toBeInTheDocument();
+    expect(screen.queryByText('Refused commit')).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ['source-error', 'The source could not be read.'],
+    ['something-new', 'something-new'],
+  ])('says the outcome %s of a sync in words', async (outcome, words) => {
+    open(
+      admin({
+        syncCatalog: jest.fn(async () => ({
+          status: 'ran' as const,
+          outcome,
+        })),
+      }),
+    );
+    fireEvent.click(await screen.findByRole('button', { name: 'Sync now' }));
+    expect(await screen.findByText(words)).toHaveAttribute('role', 'status');
+  });
+
   it('says that the source cannot be read, and that nothing is active', async () => {
     open(
       admin({

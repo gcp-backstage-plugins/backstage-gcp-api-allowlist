@@ -145,6 +145,11 @@ export function CatalogStatus() {
           value={catalog?.name ?? 'No catalog is active'}
         />
         {status.commitSha && <Fact label="Commit" value={status.commitSha} />}
+        {lastAttempt?.commitSha &&
+          lastAttempt.status !== 'ok' &&
+          lastAttempt.commitSha !== status.commitSha && (
+            <Fact label="Refused commit" value={lastAttempt.commitSha} />
+          )}
         {status.syncedAt && (
           <Fact label="Active since" value={formatUtc(status.syncedAt)} />
         )}

@@ -167,7 +167,7 @@ export function mockApi(
       outcome: 'ok',
     })),
     listAudit: jest.fn(async () => ({ items: [], total: 0, actions: [] })),
-    auditCsvUrl: jest.fn(async () => 'https://backstage.example.com/a.csv'),
+    exportAudit: jest.fn(async () => new Blob(['Date'])),
     approveException: jest.fn(),
     rejectException: jest.fn(),
     ...overrides,

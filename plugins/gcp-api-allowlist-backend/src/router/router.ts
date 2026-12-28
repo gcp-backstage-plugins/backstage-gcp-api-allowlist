@@ -85,6 +85,8 @@ export function createApiRouter(options: {
     environment: string | undefined,
   ) => boolean;
   syncCatalog: () => Promise<JobResult>;
+  /** Audits a sync somebody asked for ("Sync now"). */
+  recordSync?: (actor: string, outcome: string) => Promise<void>;
   /** Reloads the catalog when another replica changed it (catalogSync.refresh). */
   refreshCatalog?: () => Promise<void>;
   logger: LoggerService;
@@ -333,25 +335,26 @@ export function createApiRouter(options: {
     }),
   );
 
-  router.get(
-    '/v1/super/audit',
+  // The filters name people by their address: they come in the body, so that no URL or access log holds them.
+  router.post(
+    '/v1/super/audit/search',
     handle(async (req, res) => {
       await requireUser(req, gcpApiAllowlistAdminManagePermission);
-      const query = auditQuerySchema.safeParse(req.query);
+      const query = auditQuerySchema.safeParse(req.body ?? {});
       if (!query.success) throw invalidRequest(query.error);
       const { page, pageSize, ...filter } = query.data;
       res.json(await options.journal!.list(filter, page, pageSize));
     }),
   );
 
-  router.get(
-    '/v1/super/audit.csv',
+  router.post(
+    '/v1/super/audit/export',
     handle(async (req, res) => {
       const admin = await requireUser(
         req,
         gcpApiAllowlistAdminManagePermission,
       );
-      const query = auditExportSchema.safeParse(req.query);
+      const query = auditExportSchema.safeParse(req.body ?? {});
       if (!query.success) throw invalidRequest(query.error);
       const { delimiter, ...filter } = query.data;
       const lines: string[] = [];
@@ -372,7 +375,10 @@ export function createApiRouter(options: {
   router.post(
     '/v1/super/catalog/sync',
     handle(async (req, res) => {
-      await requireUser(req, gcpApiAllowlistAdminManagePermission);
+      const admin = await requireUser(
+        req,
+        gcpApiAllowlistAdminManagePermission,
+      );
       const result = await options.syncCatalog();
       if (result.status === 'already-running') {
         throw new GcpCoreError(
@@ -383,6 +389,7 @@ export function createApiRouter(options: {
           },
         );
       }
+      await options.recordSync?.(admin.email, result.outcome);
       res.json(result);
     }),
   );

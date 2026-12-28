@@ -472,6 +472,14 @@ export const gcpApiAllowlistPlugin = createBackendPlugin({
             catalog: () => catalogSync.current(),
             sampleData,
             syncCatalog,
+            recordSync: (actor, outcome) =>
+              audit.append({
+                actor,
+                action: `${GCP_API_ALLOWLIST_PLUGIN_ID}.catalog.sync`,
+                target: '*',
+                dryRun: false,
+                details: { outcome },
+              }),
             refreshCatalog: () => catalogSync.refresh(),
             logger,
           }),

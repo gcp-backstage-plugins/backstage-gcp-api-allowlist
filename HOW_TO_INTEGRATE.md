@@ -392,16 +392,20 @@ A developer asks for a `restricted` API from their project; a holder of `gcp.api
 the **Administration** view of the same page (`?view=admin`). Nobody else sees the view, and the administrator needs no
 access to the project in gcp-core. Give the permission to the administrators only, in your permission policy.
 
-- **Approve**, with an optional last day: the plugin opens the merge request that enables the API (titled "approved
+- **Approve**, choosing "no expiry" or a last day (a day left unfinished is never read as "no expiry"; over the API,
+  `expiresAt` is required, `null` for none): the plugin opens the merge request that enables the API (titled "approved
   exception", naming the approver and the expiry, never merged by itself), records the exception and the ITSM event
   (`itsm.recordExceptionDecisions`). **The expiry disables nothing**: after it, the API shows as drift if it is still
   enabled.
 - In **shadow mode** (the plugin's or gcp-core's) or with **sample data**, an approval is recorded as a dry run: no
   merge request, ticket or message, and **no exception becomes active**. It does not come back when you turn writes on:
   the requester asks again.
-- If an approval fails after the merge request was opened, approve again: the same merge request is kept. If even its
-  address could not be saved, the approval is refused (`merge-request-exists`): merge or close the request of the
-  branch `…/exception-<project>-<request id>`, delete the branch, and approve again.
+- If an approval fails after the merge request was opened, approve again: the same merge request is kept. If its
+  address could not be saved, the approval is refused (`merge-request-exists`, with the branch): merge or close the
+  request of that branch (`<branchPrefix>/<project>/exception-<request id>`), delete the branch, and approve again.
+- Such a request is **not rejected while its merge request can still be merged** (proposed, `docs/DECISIONS.md`
+  `exceptions.reject-open-merge-request`): close the merge request first; once merged, approve to record it. With its
+  address lost, the administrator confirms that none of the branch is open or merged. The plugin closes nothing itself.
 - **Reject** needs a reason, which the requester reads in the history of the project.
 - The requester is told through gcp-core's notification provider (`gcpCore.notifications`); nothing is sent in shadow
   mode.
@@ -411,7 +415,8 @@ access to the project in gcp-core. Give the permission to the administrators onl
 The **Audit log** section of the same view lists the journal, newest first and paged by the server: who did what to
 which project, the APIs, the outcome, the reason, the merge request and the ticket of the change it names. It filters
 by project, person and action (matched whole) and by day (UTC). **Export CSV** gives every matching line, safe to open
-in a spreadsheet, and is itself recorded (`gcp-api-allowlist.audit.export`). The journal is append-only and holds
+in a spreadsheet, and is itself recorded (`gcp-api-allowlist.audit.export`). The filters travel in the request body, never in the URL, so that no address reaches
+an access log: keep request bodies out of the logs of a proxy in front of Backstage. The journal is append-only and holds
 addresses and reasons: keep the permission to those who may read them.
 
 The **Catalog** section of the same view says which catalog is active (name, commit, since when), when its source was
