@@ -57,6 +57,7 @@ import {
   trackGitOps,
   trackServiceUsage,
 } from './health/telemetry';
+import { knownChangeRequests } from './projects/knownChangeRequests';
 import { createProjectApiReader } from './projects/projectApis';
 import {
   createSimulatedIacProvider,
@@ -236,7 +237,11 @@ export const gcpApiAllowlistPlugin = createBackendPlugin({
               },
             })
           : deps.gcpCore.gitops;
-        const gitops = trackGitOps(provider, telemetry, 'UX');
+        const gitops = trackGitOps(
+          knownChangeRequests(provider),
+          telemetry,
+          'UX',
+        );
         const itsm = settings.simulated
           ? createSimulatedItsmHook()
           : deps.gcpCore.itsm;

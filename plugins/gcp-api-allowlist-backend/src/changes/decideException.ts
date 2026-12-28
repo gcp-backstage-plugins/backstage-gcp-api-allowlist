@@ -266,7 +266,7 @@ export function createExceptionDecisions(options: {
     return opened;
   }
 
-  /** What the forge says; unread, the merge request counts as open. */
+  /** What the forge says of the merge request of an earlier approval. */
   async function stateOf(request: ChangeRequestView) {
     try {
       return await options.submitter!.exceptionState({
@@ -274,7 +274,7 @@ export function createExceptionDecisions(options: {
         mrId: request.mrId!,
       });
     } catch {
-      return 'open';
+      return 'unreadable';
     }
   }
 
@@ -297,8 +297,10 @@ export function createExceptionDecisions(options: {
     request: ChangeRequestView,
     saidClosed: boolean | undefined,
   ) {
+    // Whether the rejection rests on what the administrator says they checked.
+    let taken = false;
     if (request.mrId) {
-      const state = options.submitter ? await stateOf(request) : 'open';
+      const state = options.submitter ? await stateOf(request) : 'unreadable';
       if (state === 'merged') {
         throw refusedFor(
           'merge-request-merged',
@@ -306,20 +308,33 @@ export function createExceptionDecisions(options: {
           'the merge request of an earlier approval is merged: approve the request to record it',
         );
       }
-      if (state !== 'closed') {
+      if (state === 'open') {
         throw refusedFor(
           'merge-request-open',
           request,
           'the merge request of an earlier approval is open: close it, then reject',
         );
       }
-    } else if (request.branch && !saidClosed) {
-      throw refusedFor(
-        'merge-request-unknown',
-        request,
-        'an earlier approval may have opened a merge request: check that none of its branch is open or merged, then say so',
-      );
+      // Deleted, or the forge is down: the request must not wait for ever.
+      taken = state === 'unreadable';
+      if (state === 'unreadable' && !saidClosed) {
+        throw refusedFor(
+          'merge-request-unreadable',
+          request,
+          'the merge request of an earlier approval cannot be read: check that it is neither open nor merged, then say so',
+        );
+      }
+    } else if (request.branch) {
+      if (!saidClosed) {
+        throw refusedFor(
+          'merge-request-unknown',
+          request,
+          'an earlier approval may have opened a merge request: check that none of its branch is open or merged, then say so',
+        );
+      }
+      taken = true;
     }
+    return taken;
   }
 
   /** `APPLIED` only when the live state shows the API (ADR 0007); unread, it is merged and no more. */
@@ -491,7 +506,10 @@ export function createExceptionDecisions(options: {
     body: { reason: string; mergeRequestClosed?: boolean },
   ): Promise<ExceptionDecisionResponse> {
     return decide(admin, id, async request => {
-      await assertNothingLeftOpen(request, body.mergeRequestClosed);
+      const confirmed = await assertNothingLeftOpen(
+        request,
+        body.mergeRequestClosed,
+      );
       await record(
         request,
         { status: 'REJECTED', decisionReason: body.reason, now: now() },
@@ -505,9 +523,7 @@ export function createExceptionDecisions(options: {
             details: {
               requestId: request.id,
               service: request.apisToEnable[0],
-              ...(request.branch && !request.mrId
-                ? { mergeRequestClosed: true }
-                : {}),
+              ...(confirmed ? { mergeRequestClosed: true } : {}),
             },
           });
         },

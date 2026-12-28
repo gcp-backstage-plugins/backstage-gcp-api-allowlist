@@ -127,8 +127,9 @@ export function DateField(props: {
     const parts = [
       ...(box.current?.querySelectorAll('[role="spinbutton"]') ?? []),
     ];
-    const empty = parts.filter(
-      part => part.getAttribute('aria-valuetext') === 'Empty',
+    // The library's own mark: the word it says for an empty part is in the browser's language.
+    const empty = parts.filter(part =>
+      part.hasAttribute('data-placeholder'),
     ).length;
     let entry: DateEntry = { state: 'incomplete' };
     if (empty === parts.length) entry = { state: 'empty' };
@@ -147,14 +148,14 @@ export function DateField(props: {
     observer.observe(node, {
       subtree: true,
       attributes: true,
-      attributeFilter: ['aria-valuetext'],
+      attributeFilter: ['data-placeholder'],
     });
     return () => observer.disconnect();
   }, [report]);
   return (
     <div ref={box}>
       {/* The library's empty segments reach 4.03:1 in the dark theme (axe: 4.5:1 is needed). */}
-      <style>{`.${DATE_CLASS} [role='spinbutton'][aria-valuetext='Empty'] { color: var(--bui-fg-primary); }`}</style>
+      <style>{`.${DATE_CLASS} [role='spinbutton'][data-placeholder] { color: var(--bui-fg-primary); }`}</style>
       <DatePicker
         className={DATE_CLASS}
         label={props.label}
