@@ -109,6 +109,26 @@ describe('the catalog status', () => {
     expect(screen.getByText('abc123def456')).toBeInTheDocument();
   });
 
+  it.each([
+    ['the commit of a catalog that was taken', 'ok' as const, 'other999'],
+    [
+      'the active commit, read again and refused',
+      'kept-last-known-good' as const,
+      'abc123def456',
+    ],
+  ])('does not call "refused" %s', async (_name, status, commitSha) => {
+    open(
+      admin({
+        getCatalog: jest.fn(async () => ({
+          ...healthy,
+          lastAttempt: { ...healthy.lastAttempt!, status, commitSha },
+        })),
+      }),
+    );
+    await screen.findByText('Standard catalog');
+    expect(screen.queryByText('Refused commit')).not.toBeInTheDocument();
+  });
+
   it('lists the warnings of a catalog that was taken', async () => {
     open(
       admin({
