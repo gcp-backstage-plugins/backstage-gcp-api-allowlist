@@ -118,13 +118,16 @@ export function DateField(props: {
   const box = useRef<HTMLDivElement>(null);
   const day = useRef('');
   const last = useRef('empty');
-  const { onChange } = props;
+  // Read when a part changes: the observer stays the same, so that no change falls between two of them.
+  const changed = useRef(props.onChange);
+  changed.current = props.onChange;
   const report = useCallback(() => {
     const parts = [
       ...(box.current?.querySelectorAll('[role="spinbutton"]') ?? []),
     ];
-    const empty = parts.filter(
-      part => part.getAttribute('aria-valuetext') === 'Empty',
+    // The library's own mark: the word it says for an empty part is in the browser's language.
+    const empty = parts.filter(part =>
+      part.hasAttribute('data-placeholder'),
     ).length;
     let entry: DateEntry = { state: 'incomplete' };
     if (empty === parts.length) entry = { state: 'empty' };
@@ -134,8 +137,8 @@ export function DateField(props: {
     const key = entry.state === 'day' ? entry.day : entry.state;
     if (key === last.current) return;
     last.current = key;
-    onChange(entry);
-  }, [onChange]);
+    changed.current(entry);
+  }, []);
   useEffect(() => {
     const node = box.current;
     if (!node) return undefined;
@@ -143,14 +146,14 @@ export function DateField(props: {
     observer.observe(node, {
       subtree: true,
       attributes: true,
-      attributeFilter: ['aria-valuetext'],
+      attributeFilter: ['data-placeholder'],
     });
     return () => observer.disconnect();
   }, [report]);
   return (
     <div ref={box}>
       {/* The library's empty segments reach 4.03:1 in the dark theme (axe: 4.5:1 is needed). */}
-      <style>{`.${DATE_CLASS} [role='spinbutton'][aria-valuetext='Empty'] { color: var(--bui-fg-primary); }`}</style>
+      <style>{`.${DATE_CLASS} [role='spinbutton'][data-placeholder] { color: var(--bui-fg-primary); }`}</style>
       <DatePicker
         className={DATE_CLASS}
         label={props.label}

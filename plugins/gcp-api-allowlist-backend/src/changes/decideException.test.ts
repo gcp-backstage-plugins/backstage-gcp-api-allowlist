@@ -105,7 +105,9 @@ describe('approving an exception, live', () => {
   it('opens a merge request that waits for a review, records the exception and tells the requester', async () => {
     const a = await setup();
 
-    const { request } = await a.decisions.approve(ADMIN, a.asked.id, { expiresAt: null });
+    const { request } = await a.decisions.approve(ADMIN, a.asked.id, {
+      expiresAt: null,
+    });
 
     expect(request).toMatchObject({
       status: 'MR_OPEN',
@@ -136,7 +138,9 @@ describe('approving an exception, live', () => {
         file: `activate_apis = [\n  "locked.googleapis.com",\n  "${SERVICE}",\n]\n`,
         enabled,
       });
-      const { request } = await a.decisions.approve(ADMIN, a.asked.id, { expiresAt: null });
+      const { request } = await a.decisions.approve(ADMIN, a.asked.id, {
+        expiresAt: null,
+      });
       expect(request.status).toBe(status);
       expect(a.gitops.requests).toEqual([]);
       expect(a.exceptions.create).toHaveBeenCalled();
@@ -160,8 +164,12 @@ describe('approving an exception, live', () => {
   it('opens no second merge request when the record failed after the first one', async () => {
     const a = await setup();
     a.exceptions.create.mockRejectedValueOnce(new Error('database down'));
-    await expect(a.decisions.approve(ADMIN, a.asked.id, { expiresAt: null })).rejects.toThrow();
-    const { request } = await a.decisions.approve(ADMIN, a.asked.id, { expiresAt: null });
+    await expect(
+      a.decisions.approve(ADMIN, a.asked.id, { expiresAt: null }),
+    ).rejects.toThrow();
+    const { request } = await a.decisions.approve(ADMIN, a.asked.id, {
+      expiresAt: null,
+    });
     expect(a.gitops.requests).toHaveLength(1);
     expect(request).toMatchObject({
       status: 'MR_OPEN',
@@ -176,7 +184,9 @@ describe('approving an exception, live', () => {
       .spyOn(a.changes, 'update')
       .mockImplementationOnce(update)
       .mockRejectedValueOnce(new Error('database down'));
-    await expect(a.decisions.approve(ADMIN, a.asked.id, { expiresAt: null })).rejects.toThrow();
+    await expect(
+      a.decisions.approve(ADMIN, a.asked.id, { expiresAt: null }),
+    ).rejects.toThrow();
     spy.mockImplementation(update);
     await expect(
       a.decisions.approve(ADMIN, a.asked.id, { expiresAt: null }),
@@ -223,7 +233,9 @@ describe('approving an exception, live', () => {
 describe('a decision as a dry run (shadow mode or sample data)', () => {
   const approved = async () => {
     const a = await setup({ dryRun: true });
-    const answer = await a.decisions.approve(ADMIN, a.asked.id, { expiresAt: null });
+    const answer = await a.decisions.approve(ADMIN, a.asked.id, {
+      expiresAt: null,
+    });
     return { a, answer };
   };
   const rejected = async () => {
@@ -276,7 +288,9 @@ describe('rejecting a request whose approval failed half way', () => {
         .mockImplementationOnce(update)
         .mockRejectedValueOnce(new Error('database down'));
     }
-    await expect(a.decisions.approve(ADMIN, a.asked.id, { expiresAt: null })).rejects.toThrow();
+    await expect(
+      a.decisions.approve(ADMIN, a.asked.id, { expiresAt: null }),
+    ).rejects.toThrow();
     const ref = () => ({
       repository: REPO,
       id: '1',
@@ -293,7 +307,6 @@ describe('rejecting a request whose approval failed half way', () => {
   it.each([
     ['open', 'merge-request-open'],
     ['merged', 'merge-request-merged'],
-    ['unreadable', 'merge-request-open'],
   ])(
     'is refused while the merge request is %s, naming its branch',
     async (state, reason) => {
@@ -315,6 +328,23 @@ describe('rejecting a request whose approval failed half way', () => {
       expect(a.itsm.events).toEqual([]);
     },
   );
+
+  // Somebody may have deleted it: the request must not wait for ever.
+  it('that cannot be read says so, not "open", and goes through once the administrator has checked', async () => {
+    const a = await halfApproved();
+    a.gitops.getChangeRequestState = async () => {
+      throw new Error('404');
+    };
+    await expect(reject(a)).rejects.toMatchObject({
+      details: { reason: 'merge-request-unreadable' },
+      message: expect.stringMatching(/cannot be read.*exception-/),
+    });
+    const { request } = await reject(a, { mergeRequestClosed: true });
+    expect(request.status).toBe('REJECTED');
+    expect(
+      a.audit.entries.find(e => e.action.endsWith('.reject'))?.details,
+    ).toMatchObject({ mergeRequestClosed: true });
+  });
 
   it('goes through once the merge request is closed', async () => {
     const a = await halfApproved();
@@ -339,7 +369,9 @@ describe('rejecting a request whose approval failed half way', () => {
   it('is not turned into a dry run that reads as rejected once writes are off', async () => {
     const a = await halfApproved();
     const off = a.again({ dryRun: true });
-    await expect(off.approve(ADMIN, a.asked.id, { expiresAt: null })).rejects.toMatchObject({
+    await expect(
+      off.approve(ADMIN, a.asked.id, { expiresAt: null }),
+    ).rejects.toMatchObject({
       details: { reason: 'merge-request-open' },
     });
   });
@@ -348,7 +380,9 @@ describe('rejecting a request whose approval failed half way', () => {
     const a = await halfApproved();
     a.gitops.merge(a.ref());
     a.setCatalog({ ...testCatalog(), entries: [] });
-    const { request } = await a.decisions.approve(ADMIN, a.asked.id, { expiresAt: null });
+    const { request } = await a.decisions.approve(ADMIN, a.asked.id, {
+      expiresAt: null,
+    });
     expect(request.status).toBe('MR_OPEN');
     expect(a.gitops.requests).toHaveLength(1);
   });
@@ -358,7 +392,9 @@ describe('rejecting a request whose approval failed half way', () => {
     a.gitops.openChangeRequest = async () => {
       throw new GcpCoreError('CONFLICT', 'moved', { reason: 'file_moved' });
     };
-    await expect(a.decisions.approve(ADMIN, a.asked.id, { expiresAt: null })).rejects.toThrow();
+    await expect(
+      a.decisions.approve(ADMIN, a.asked.id, { expiresAt: null }),
+    ).rejects.toThrow();
     const { request } = await a.decisions.reject(ADMIN, a.asked.id, {
       reason: 'no',
     });
@@ -367,17 +403,35 @@ describe('rejecting a request whose approval failed half way', () => {
 });
 
 describe('a decision', () => {
+  it('reads the request again once it has the project: decided meanwhile, it is refused', async () => {
+    const a = await setup();
+    const late = a.again({
+      lock: async (_project, fn) => {
+        a.changes.rows[0].status = 'REJECTED';
+        return { acquired: true, result: await fn() };
+      },
+    });
+    await expect(
+      late.approve(ADMIN, a.asked.id, { expiresAt: null }),
+    ).rejects.toMatchObject({ details: { reason: 'already-decided' } });
+    expect(a.gitops.requests).toEqual([]);
+  });
+
   it('waits its turn: refused while another change of the project is being submitted', async () => {
     const a = await setup();
     const busy = a.again({ lock: async () => ({ acquired: false }) });
-    await expect(busy.approve(ADMIN, a.asked.id, { expiresAt: null })).rejects.toMatchObject({
+    await expect(
+      busy.approve(ADMIN, a.asked.id, { expiresAt: null }),
+    ).rejects.toMatchObject({
       details: { reason: 'busy' },
     });
   });
 
   it('opens no ticket when exception decisions are not recorded in the tracker', async () => {
     const a = await setup();
-    await a.again({ recordInItsm: false }).approve(ADMIN, a.asked.id, { expiresAt: null });
+    await a
+      .again({ recordInItsm: false })
+      .approve(ADMIN, a.asked.id, { expiresAt: null });
     expect(a.itsm.events).toEqual([]);
   });
 });
