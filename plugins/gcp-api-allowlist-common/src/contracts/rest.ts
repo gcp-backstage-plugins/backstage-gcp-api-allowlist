@@ -277,8 +277,8 @@ export interface ExceptionQueueResponse {
 
 /** Body of `POST /v1/super/exceptions/:id/approve`. @public */
 export const approveExceptionSchema = z.strictObject({
-  /** When the exception ends; none: it does not. */
-  expiresAt: z.iso.datetime().optional(),
+  /** When the exception ends; `null`: it does not. Said, never assumed from a missing or unreadable date. */
+  expiresAt: z.iso.datetime().nullable(),
 });
 
 /** @public */
@@ -287,6 +287,11 @@ export type ApproveException = z.infer<typeof approveExceptionSchema>;
 /** Body of `POST /v1/super/exceptions/:id/reject`. @public */
 export const rejectExceptionSchema = z.strictObject({
   reason: z.string().trim().min(1).max(MAX_REASON_LENGTH),
+  /**
+   * For a request whose approval may have left a merge request that cannot be found again: the administrator has
+   * checked that none of its branch is open or merged.
+   */
+  mergeRequestClosed: z.boolean().optional(),
 });
 
 /** @public */

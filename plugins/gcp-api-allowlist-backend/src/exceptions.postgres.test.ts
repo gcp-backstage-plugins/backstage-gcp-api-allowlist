@@ -27,6 +27,8 @@ const BASE = '/api/gcp-api-allowlist/v1';
 const ADMIN = 'user:default/admin';
 const DEV = 'user:default/dev';
 const SERVICE = 'restricted.googleapis.com';
+const SEEDED = 'demo-payments-dev';
+const FOR_EVER = { expiresAt: null };
 
 const user = (name: string) => ({
   apiVersion: 'backstage.io/v1alpha1',
@@ -42,7 +44,15 @@ describeWithPostgres('exception decisions (#21)', () => {
     stop = [];
   });
 
-  async function started(shadow: { plugin?: boolean; core?: boolean } = {}) {
+  async function started(
+    shadow: { plugin?: boolean; core?: boolean } = {},
+    live: {
+      simulated?: boolean;
+      gitops?: object;
+      core?: object;
+      noSync?: boolean;
+    } = {},
+  ) {
     const { knex, drop } = await createTestDatabase();
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'allowlist-'));
     const catalogFile = path.join(dir, 'catalog.yaml');
@@ -77,6 +87,7 @@ describeWithPostgres('exception decisions (#21)', () => {
             app: { baseUrl: 'https://backstage.example.com' },
             gcpCore: {
               ...(shadow.core === undefined ? {} : { shadowMode: shadow.core }),
+              ...live.core,
               accessResolver: {
                 simulated: {
                   adminPrincipals: ['dev@example.com', 'admin@example.com'],
@@ -84,7 +95,8 @@ describeWithPostgres('exception decisions (#21)', () => {
               },
             },
             gcpApiAllowlist: {
-              simulated: true,
+              simulated: live.simulated ?? true,
+              ...(live.gitops ? { gitops: live.gitops } : {}),
               ...(shadow.plugin === undefined
                 ? {}
                 : { shadowMode: shadow.plugin }),
@@ -107,8 +119,8 @@ describeWithPostgres('exception decisions (#21)', () => {
       request(server).post(`${BASE}${url}`).set(as(ref)).send(body);
     const get = (url: string, ref: string) =>
       request(server).get(`${BASE}${url}`).set(as(ref));
-    await post('/super/catalog/sync', ADMIN);
-    const project = (await get('/projects', DEV)).body.items[0].projectId;
+    if (!live.noSync) await post('/super/catalog/sync', ADMIN);
+    const project = (await get('/projects', DEV)).body.items[0]?.projectId;
     const ask = async (ref = DEV) =>
       (
         await post(`/projects/${project}/exceptions`, ref, {
@@ -132,7 +144,7 @@ describeWithPostgres('exception decisions (#21)', () => {
     async (_switch, shadow) => {
       const a = await started(shadow);
       const first = await a.ask();
-      await a.post(`/super/exceptions/${first.id}/approve`, ADMIN);
+      await a.post(`/super/exceptions/${first.id}/approve`, ADMIN, FOR_EVER);
       const second = await a.ask();
       await a.post(`/super/exceptions/${second.id}/reject`, ADMIN, {
         reason: 'Not now',
@@ -152,8 +164,8 @@ describeWithPostgres('exception decisions (#21)', () => {
     const a = await started();
     const asked = await a.ask();
     const both = await Promise.all([
-      a.post(`/super/exceptions/${asked.id}/approve`, ADMIN),
-      a.post(`/super/exceptions/${asked.id}/approve`, ADMIN),
+      a.post(`/super/exceptions/${asked.id}/approve`, ADMIN, FOR_EVER),
+      a.post(`/super/exceptions/${asked.id}/approve`, ADMIN, FOR_EVER),
     ]);
     expect(both.map(r => r.status).sort()).toEqual([200, 409]);
     expect(await a.audit('gcp-api-allowlist.exception.approve')).toHaveLength(
@@ -165,6 +177,24 @@ describeWithPostgres('exception decisions (#21)', () => {
     const a = await started();
     expect((await a.get('/me', ADMIN)).body.dryRun).toBe(true);
     expect((await a.get('/me', DEV)).body.dryRun).toBeUndefined();
+  });
+
+  // "No expiry" is said, never guessed from a date that is missing or wrong.
+  it.each([
+    ['nothing', {}],
+    ['half a date', { expiresAt: '2100-01' }],
+    ['an empty date', { expiresAt: '' }],
+    ['a date that does not exist', { expiresAt: '2100-02-30T00:00:00.000Z' }],
+  ])('refuses an approval that says %s about its expiry', async (_n, body) => {
+    const a = await started();
+    const asked = await a.ask();
+    const res = await a.post(
+      `/super/exceptions/${asked.id}/approve`,
+      ADMIN,
+      body,
+    );
+    expect(res.status).toBe(400);
+    expect((await a.get('/super/exceptions', ADMIN)).body.total).toBe(1);
   });
 
   it('says who is an administrator', async () => {
@@ -288,23 +318,75 @@ describeWithPostgres('exception decisions (#21)', () => {
     const reject = () =>
       a.post(`/super/exceptions/${asked.id}/reject`, ADMIN, { reason: 'no' });
     expect((await reject()).status).toBe(200);
-    const again = await a.post(`/super/exceptions/${asked.id}/approve`, ADMIN);
+    const again = await a.post(
+      `/super/exceptions/${asked.id}/approve`,
+      ADMIN,
+      FOR_EVER,
+    );
     expect(again.status).toBe(409);
     expect(again.body.error.details).toEqual({ reason: 'already-decided' });
-    expect((await a.post('/super/exceptions/999/approve', ADMIN)).status).toBe(
-      404,
-    );
-    expect((await a.post('/super/exceptions/abc/approve', ADMIN)).status).toBe(
-      404,
-    );
+    expect(
+      (await a.post('/super/exceptions/999/approve', ADMIN, FOR_EVER)).status,
+    ).toBe(404);
+    expect(
+      (await a.post('/super/exceptions/abc/approve', ADMIN, FOR_EVER)).status,
+    ).toBe(404);
   });
 
   // Proposed, pending the operator's decision: nobody decides their own request.
   it('refuses a decision on one’s own request', async () => {
     const a = await started();
     const asked = await a.ask(ADMIN);
-    const res = await a.post(`/super/exceptions/${asked.id}/approve`, ADMIN);
+    const res = await a.post(
+      `/super/exceptions/${asked.id}/approve`,
+      ADMIN,
+      FOR_EVER,
+    );
     expect(res.status).toBe(403);
     expect(res.body.error.details).toEqual({ reason: 'own-request' });
+  });
+
+  // Nothing tested gcp-core's simulated clients: with writes on, they alone make a decision a dry run.
+  it('says sample data and decides as a dry run with gcp-core’s simulated clients alone, writes on', async () => {
+    const a = await started(
+      { plugin: false, core: false },
+      {
+        simulated: false,
+        gitops: { targetRepoUrl: 'https://git.example.com/infra/gcp' },
+        core: {
+          gitops: {
+            provider: 'gitlab',
+            baseUrl: 'https://git.example.com',
+            token: 'not-a-token',
+          },
+          itsm: { mode: 'log' },
+        },
+        noSync: true,
+      },
+    );
+    expect((await a.get('/me', ADMIN)).body.dryRun).toBe(true);
+    expect((await a.get('/projects', DEV)).body).toMatchObject({
+      shadowMode: false,
+      sampleData: true,
+    });
+    // And the decision itself: nothing is sent for it.
+    const now = new Date();
+    const [row] = await a
+      .knex('api_change_requests')
+      .insert({
+        project_id: SEEDED,
+        actor_email: 'dev@example.com',
+        kind: 'EXCEPTION',
+        apis_enable_json: JSON.stringify([SERVICE]),
+        apis_disable_json: '[]',
+        status: 'PENDING_APPROVAL',
+        created_at: now,
+        updated_at: now,
+      })
+      .returning('id');
+    await a.post(`/super/exceptions/${row.id}/reject`, ADMIN, { reason: 'no' });
+    expect(await a.audit('gcp-api-allowlist.exception.notify')).toMatchObject([
+      { outcome: 'skipped', reason: 'shadow' },
+    ]);
   });
 });
