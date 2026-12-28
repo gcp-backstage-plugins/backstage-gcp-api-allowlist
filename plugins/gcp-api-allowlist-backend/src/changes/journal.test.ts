@@ -53,7 +53,7 @@ describe('the journal', () => {
   it('never gives an entry the merge request of another project', async () => {
     const other = {
       id: '4',
-      projectId: 'demo-other',
+      projectId: `${SEEDED}-2`,
       branch: 'change/one',
       mrUrl: 'https://git.example.com/mr/4',
     } as ChangeRequest;
