@@ -333,25 +333,26 @@ export function createApiRouter(options: {
     }),
   );
 
-  router.get(
-    '/v1/super/audit',
+  // The filters name people by their address: they come in the body, so that no URL or access log holds them.
+  router.post(
+    '/v1/super/audit/search',
     handle(async (req, res) => {
       await requireUser(req, gcpApiAllowlistAdminManagePermission);
-      const query = auditQuerySchema.safeParse(req.query);
+      const query = auditQuerySchema.safeParse(req.body ?? {});
       if (!query.success) throw invalidRequest(query.error);
       const { page, pageSize, ...filter } = query.data;
       res.json(await options.journal!.list(filter, page, pageSize));
     }),
   );
 
-  router.get(
-    '/v1/super/audit.csv',
+  router.post(
+    '/v1/super/audit/export',
     handle(async (req, res) => {
       const admin = await requireUser(
         req,
         gcpApiAllowlistAdminManagePermission,
       );
-      const query = auditExportSchema.safeParse(req.query);
+      const query = auditExportSchema.safeParse(req.body ?? {});
       if (!query.success) throw invalidRequest(query.error);
       const { delimiter, ...filter } = query.data;
       const lines: string[] = [];

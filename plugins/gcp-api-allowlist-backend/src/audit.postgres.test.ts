@@ -135,13 +135,26 @@ describeWithPostgres('the journal (#24)', () => {
 
   it('is for administrators only, as is its export', async () => {
     const a = await started();
-    expect((await a.get('/super/audit', DEV)).status).toBe(403);
-    expect((await a.get('/super/audit.csv', DEV)).status).toBe(403);
+    expect((await a.post('/super/audit/search', DEV)).status).toBe(403);
+    expect((await a.post('/super/audit/export', DEV)).status).toBe(403);
+  });
+
+  // An address is filtered by: it must not reach a URL, so an access log.
+  it('takes its filters in the body, never in the URL', async () => {
+    const a = await started();
+    for (const url of ['/super/audit', '/super/audit.csv']) {
+      const res = await a.get(`${url}?actor=dev%40example.com`, ADMIN);
+      expect(res.status).toBe(404);
+    }
+    for (const url of ['/super/audit/search', '/super/audit/export']) {
+      const res = await a.post(`${url}?actor=nobody%40example.com`, ADMIN);
+      expect(res.status).toBe(200);
+    }
   });
 
   it('lists the entries, newest first, a page at a time, with the actions to filter by', async () => {
     const a = await journal();
-    const res = await a.get('/super/audit?pageSize=2', ADMIN);
+    const res = await a.post('/super/audit/search', ADMIN, { pageSize: 2 });
     expect(res.status).toBe(200);
     expect(res.body.items).toHaveLength(2);
     expect(res.body.total).toBeGreaterThan(3);
@@ -157,9 +170,9 @@ describeWithPostgres('the journal (#24)', () => {
 
   it('says the APIs of each entry and filters by who, what, project and day', async () => {
     const a = await journal();
-    const by = async (query: string) =>
-      (await a.get(`/super/audit?${query}`, ADMIN)).body;
-    const opened = await by('action=gcp-api-allowlist.change.open');
+    const by = async (filter: object) =>
+      (await a.post('/super/audit/search', ADMIN, filter)).body;
+    const opened = await by({ action: 'gcp-api-allowlist.change.open' });
     expect(opened.total).toBe(1);
     expect(opened.items[0]).toMatchObject({
       actor: 'dev@example.com',
@@ -167,24 +180,25 @@ describeWithPostgres('the journal (#24)', () => {
       dryRun: true,
       apis: [expect.stringMatching(/^[+-]allowed\.googleapis\.com$/)],
     });
-    expect((await by('actor=Admin@example.com')).total).toBeGreaterThan(0);
-    expect((await by('actor=nobody@example.com')).total).toBe(0);
-    expect((await by(`project=${a.project}`)).total).toBeGreaterThan(3);
-    expect((await by('project=other-project')).total).toBe(0);
+    expect((await by({ actor: 'Admin@example.com' })).total).toBeGreaterThan(0);
+    expect((await by({ actor: 'nobody@example.com' })).total).toBe(0);
+    expect((await by({ project: a.project })).total).toBeGreaterThan(3);
+    expect((await by({ project: 'other-project' })).total).toBe(0);
     const today = new Date().toISOString().slice(0, 10);
-    expect((await by(`from=${today}&to=${today}`)).total).toBeGreaterThan(3);
-    expect((await by('to=2001-01-01')).total).toBe(0);
-    expect((await a.get('/super/audit?from=yesterday', ADMIN)).status).toBe(
-      400,
-    );
+    expect((await by({ from: today, to: today })).total).toBeGreaterThan(3);
+    expect((await by({ to: '2001-01-01' })).total).toBe(0);
+    expect(
+      (await a.post('/super/audit/search', ADMIN, { from: 'yesterday' }))
+        .status,
+    ).toBe(400);
   });
 
   it('exports every matching row as CSV, safe for a spreadsheet, and records the export', async () => {
     const a = await journal();
-    const res = await a.get(
-      '/super/audit.csv?action=gcp-api-allowlist.change.open&delimiter=%3B',
-      ADMIN,
-    );
+    const res = await a.post('/super/audit/export', ADMIN, {
+      action: 'gcp-api-allowlist.change.open',
+      delimiter: ';',
+    });
     expect(res.status).toBe(200);
     expect(res.headers['content-type']).toContain('text/csv');
     expect(res.headers['content-disposition']).toContain('attachment');

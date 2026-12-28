@@ -415,7 +415,8 @@ access to the project in gcp-core. Give the permission to the administrators onl
 The **Audit log** section of the same view lists the journal, newest first and paged by the server: who did what to
 which project, the APIs, the outcome, the reason, the merge request and the ticket of the change it names. It filters
 by project, person and action (matched whole) and by day (UTC). **Export CSV** gives every matching line, safe to open
-in a spreadsheet, and is itself recorded (`gcp-api-allowlist.audit.export`). The journal is append-only and holds
+in a spreadsheet, and is itself recorded (`gcp-api-allowlist.audit.export`). The filters travel in the request body, never in the URL, so that no address reaches
+an access log: keep request bodies out of the logs of a proxy in front of Backstage. The journal is append-only and holds
 addresses and reasons: keep the permission to those who may read them.
 
 ## Phase 6. Verify

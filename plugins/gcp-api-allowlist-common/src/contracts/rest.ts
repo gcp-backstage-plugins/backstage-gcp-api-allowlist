@@ -315,13 +315,17 @@ export const auditFilterSchema = z.strictObject({
   to: day.optional(),
 });
 
-/** `GET /v1/super/audit`. @public */
+/**
+ * Body of `POST /v1/super/audit/search`: a person is filtered by their address, which never goes in a URL.
+ *
+ * @public
+ */
 export const auditQuerySchema = auditFilterSchema.extend({
   page: z.coerce.number().int().min(1).max(100_000).default(1),
   pageSize: z.coerce.number().int().min(1).max(100).default(50),
 });
 
-/** `GET /v1/super/audit.csv`. @public */
+/** Body of `POST /v1/super/audit/export`. @public */
 export const auditExportSchema = auditFilterSchema.extend({
   delimiter: z.enum([',', ';']).default(','),
 });

@@ -120,7 +120,9 @@ export function DateField(props: {
   const box = useRef<HTMLDivElement>(null);
   const day = useRef('');
   const last = useRef('empty');
-  const { onChange } = props;
+  // Read when a part changes: the observer stays the same, so that no change falls between two of them.
+  const changed = useRef(props.onChange);
+  changed.current = props.onChange;
   const report = useCallback(() => {
     const parts = [
       ...(box.current?.querySelectorAll('[role="spinbutton"]') ?? []),
@@ -136,8 +138,8 @@ export function DateField(props: {
     const key = entry.state === 'day' ? entry.day : entry.state;
     if (key === last.current) return;
     last.current = key;
-    onChange(entry);
-  }, [onChange]);
+    changed.current(entry);
+  }, []);
   useEffect(() => {
     const node = box.current;
     if (!node) return undefined;
