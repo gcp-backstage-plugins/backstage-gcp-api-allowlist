@@ -183,7 +183,7 @@ describeWithPostgres('the journal (#24)', () => {
     expect((await by({ actor: 'Admin@example.com' })).total).toBeGreaterThan(0);
     expect((await by({ actor: 'nobody@example.com' })).total).toBe(0);
     expect((await by({ project: a.project })).total).toBeGreaterThan(3);
-    expect((await by({ project: 'other-project' })).total).toBe(0);
+    expect((await by({ project: 'nowhere' })).total).toBe(0);
     const today = new Date().toISOString().slice(0, 10);
     expect((await by({ from: today, to: today })).total).toBeGreaterThan(3);
     expect((await by({ to: '2001-01-01' })).total).toBe(0);
