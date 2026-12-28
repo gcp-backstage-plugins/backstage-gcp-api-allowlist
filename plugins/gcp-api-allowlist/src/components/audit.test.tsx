@@ -1,5 +1,6 @@
 // The journal as the administrator reads it (spec §4.3, #24).
 import {
+  act,
   fireEvent,
   render,
   screen,
@@ -177,6 +178,46 @@ describe('the audit log', () => {
     expect(
       screen.queryByRole('button', { name: 'Export CSV' }),
     ).not.toBeInTheDocument();
+  });
+
+  it('goes back to no filter once a date is cleared, in a French browser too', async () => {
+    const api = admin();
+    open(api);
+    await screen.findByText('dev@example.com');
+    const spy = jest
+      .spyOn(window.navigator, 'language', 'get')
+      .mockReturnValue('fr-FR');
+    act(() => {
+      window.dispatchEvent(new Event('languagechange'));
+    });
+    const segments = () =>
+      within(screen.getByRole('group', { name: 'From (UTC)' })).getAllByRole(
+        'spinbutton',
+      );
+    const press = (segment: HTMLElement, key: string) => {
+      fireEvent.keyDown(segment, { key });
+      fireEvent.keyUp(segment, { key });
+    };
+    expect(segments()[0]).toHaveAttribute('aria-valuetext', 'Vide');
+    for (const segment of segments()) press(segment, 'ArrowUp');
+    await waitFor(() =>
+      expect(api.listAudit).toHaveBeenLastCalledWith({
+        from: expect.any(String),
+        page: 1,
+      }),
+    );
+    for (const segment of segments()) {
+      for (let i = 0; i < 4; i++) press(segment, 'Backspace');
+    }
+    await waitFor(() =>
+      expect(api.listAudit).toHaveBeenLastCalledWith({ page: 1 }),
+    );
+    expect(screen.queryByText(/incomplete/)).not.toBeInTheDocument();
+    spy.mockReturnValue('en-US');
+    act(() => {
+      window.dispatchEvent(new Event('languagechange'));
+    });
+    spy.mockRestore();
   });
 
   it('saves the export as a CSV file', async () => {
