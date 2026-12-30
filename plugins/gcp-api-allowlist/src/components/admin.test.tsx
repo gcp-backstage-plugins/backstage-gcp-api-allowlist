@@ -420,7 +420,9 @@ describe('the administration view', () => {
     );
     expect(
       screen.getByText(/could not be checked on their project/),
-    ).toBeInTheDocument();
+    ).toHaveTextContent(
+      'A project that refused is asked again within the hour (a restart of the backend asks at once).',
+    );
   });
 
   it('says that samples cannot be checked, not to come back later', async () => {

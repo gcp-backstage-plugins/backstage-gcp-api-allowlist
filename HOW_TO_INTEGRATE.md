@@ -407,7 +407,7 @@ differs. So does one that somebody has since undone by hand.
 "Later" is the order in which the requests were **made**, not merged: a request made earlier and merged later does not
 explain anything, and the older one then shows as `MERGED`. The administration queue judges the same way, for the
 requests it shows only: a few projects at a time, up to 5 seconds for the page. A project that refuses or is not found
-(403, 404) is skipped, and the queue does not ask it again for an hour (on each replica, until a restart); a general
+(403, 404, 409) is skipped, and the queue does not ask it again for an hour (on each replica, until a restart); a general
 failure (time limit, network, 429, 5xx, sign-in) ends the asking. What it could not check is marked "Applied, not checked on the project" (`unchecked` in the response);
 the project's own history judges it when somebody reads it.
 ## Administration: exception requests

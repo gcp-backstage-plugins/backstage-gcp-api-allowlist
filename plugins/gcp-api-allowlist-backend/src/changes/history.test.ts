@@ -770,6 +770,7 @@ describe('judging a page when some projects cannot be read', () => {
     ['refused (403)', 'FORBIDDEN', { status: 403 }],
     ['missing (404)', 'NOT_FOUND', { status: 404 }],
     ['rejected by Google (400)', 'UPSTREAM_ERROR', { status: 400 }],
+    ['in conflict (409)', 'CONFLICT', { status: 409 }],
   ] as const)(
     'skips a project that is %s and checks the others',
     async (_name, code, details) => {

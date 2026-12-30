@@ -33,7 +33,7 @@ function ofThisProjectOnly(error: unknown) {
     rateLimited?: boolean;
   };
   if (rateLimited || status === 401 || status === 429) return false;
-  if (error.code === 'NOT_FOUND' || error.code === 'FORBIDDEN') return true;
+  if (['NOT_FOUND', 'FORBIDDEN', 'CONFLICT'].includes(error.code)) return true;
   return (
     error.code === 'UPSTREAM_ERROR' &&
     status !== undefined &&

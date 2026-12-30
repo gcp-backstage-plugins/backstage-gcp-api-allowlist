@@ -113,14 +113,6 @@ const post = (body: object): RequestInit => ({
 
 /** The error of a refused call, as the backend tells it. */
 async function refusal(res: Response, body?: unknown) {
-  // Backstage answers an ended session in its own shape, not the suite's.
-  if (res.status === 401) {
-    return new AllowlistApiError(
-      'UNAUTHENTICATED',
-      'your session has expired: sign in again',
-      401,
-    );
-  }
   const told = body ?? (await res.json().catch(() => undefined));
   const error = (told as Partial<ApiErrorBody> | undefined)?.error;
   if (error && typeof error.code === 'string') {
@@ -129,6 +121,14 @@ async function refusal(res: Response, body?: unknown) {
       error.message ?? error.code,
       res.status,
       error.details,
+    );
+  }
+  // A 401 that is not the backend's own: Backstage answers an ended session in its shape, not the suite's.
+  if (res.status === 401) {
+    return new AllowlistApiError(
+      'UNAUTHENTICATED',
+      'your session has expired: sign in again',
+      401,
     );
   }
   return new AllowlistApiError(
@@ -284,6 +284,13 @@ export class GcpApiAllowlistClient implements GcpApiAllowlistApi {
     }
     if (res.ok && typeof body === 'object' && body !== null) return body as T;
     // An answer cut after its status: what was sent may have been recorded, and nothing says so.
+    if (res.ok) {
+      throw new AllowlistApiError(
+        'UNAVAILABLE',
+        'the answer of the allowlist backend was cut off or could not be read',
+        res.status,
+      );
+    }
     throw await refusal(res, body ?? {});
   }
 }

@@ -239,7 +239,7 @@ export function ExceptionQueue(props: {
         <Text as="p" role="status">
           {props.sampleData
             ? 'Some applied requests are marked as not checked: they cannot be checked while the states are samples.'
-            : 'Some applied requests could not be checked on their project: they are marked. Read this view again later.'}
+            : 'Some applied requests could not be checked on their project: they are marked. Read this view again later. A project that refused is asked again within the hour (a restart of the backend asks at once).'}
         </Text>
       )}
       {body}

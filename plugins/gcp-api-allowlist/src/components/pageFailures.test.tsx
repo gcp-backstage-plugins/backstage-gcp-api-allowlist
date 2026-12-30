@@ -258,10 +258,29 @@ describe('an answer cut after its status', () => {
       for (const body of ['', '{"request":{"id":']) {
         await expect(write(client(body))).rejects.toMatchObject({
           code: 'UNAVAILABLE',
+          message: expect.stringContaining('cut off'),
         });
       }
     },
   );
+
+  it('keeps the reason the backend gives with a 401', async () => {
+    const noEmail = new GcpApiAllowlistClient({
+      discoveryApi: { getBaseUrl: async () => 'http://b' },
+      fetchApi: {
+        fetch: async () =>
+          new Response(
+            '{"error":{"code":"UNAUTHENTICATED","message":"your catalog user has no e-mail"}}',
+            { status: 401 },
+          ),
+      },
+    });
+    await expect(noEmail.listProjects()).rejects.toMatchObject({
+      code: 'UNAUTHENTICATED',
+      message: 'your catalog user has no e-mail',
+      status: 401,
+    });
+  });
 
   it('tells a session that ended as such, not as a lost answer', async () => {
     const expired = new GcpApiAllowlistClient({
