@@ -2,6 +2,7 @@ import type { LoggerService } from '@backstage/backend-plugin-api';
 import {
   ChangeRequestView,
   ExceptionDecisionResponse,
+  DryRunReason,
   GCP_API_ALLOWLIST_PLUGIN_ID,
   isBatchApplied,
   LoadedCatalog,
@@ -44,6 +45,7 @@ export function createExceptionDecisions(options: {
   pageUrl?: string;
   /** Shadow mode, the plugin's or gcp-core's, or sample data: no effect leaves the plugin. */
   dryRun: boolean;
+  dryRunReason?: DryRunReason;
   /** The services the project really has (Service Usage), for "applied" (ADR 0007). */
   enabledServices: (projectId: string) => Promise<readonly string[]>;
   logger: LoggerService;
@@ -51,8 +53,8 @@ export function createExceptionDecisions(options: {
 }) {
   const now = options.now ?? (() => new Date());
 
-  /** The request of an id, still waiting, and not the administrator's own. */
-  async function pending(admin: string, id: string) {
+  /** The request of an id, still waiting. Whose it is does not matter: its own requester may decide it. */
+  async function pending(id: string) {
     const request = /^\d{1,15}$/.test(id)
       ? await options.changes.get(id)
       : undefined;
@@ -64,26 +66,17 @@ export function createExceptionDecisions(options: {
         reason: 'already-decided',
       });
     }
-    // Proposed, pending an operator decision: somebody else decides.
-    if (request.actorEmail === admin) {
-      throw new GcpCoreError(
-        'FORBIDDEN',
-        'another administrator has to decide your own request',
-        { reason: 'own-request' },
-      );
-    }
     return request;
   }
 
   /** One decision at a time on a project; the request is read again under the lock. */
   async function decide<T>(
-    admin: string,
     id: string,
     act: (request: ChangeRequestView) => Promise<T>,
   ): Promise<T> {
-    const request = await pending(admin, id);
+    const request = await pending(id);
     const locked = await options.lock(request.projectId, async () =>
-      act(await pending(admin, id)),
+      act(await pending(id)),
     );
     if (!locked.acquired) {
       throw new GcpCoreError(
@@ -379,7 +372,7 @@ export function createExceptionDecisions(options: {
         reason: 'expiry-past',
       });
     }
-    return decide(admin, id, async request => {
+    return decide(id, async request => {
       if (!options.submitter) {
         throw new GcpCoreError(
           'CONFIG_INVALID',
@@ -458,7 +451,11 @@ export function createExceptionDecisions(options: {
             details: {
               requestId: request.id,
               service,
+              ownRequest: request.actorEmail === admin,
               outcome: dry ? 'dry-run' : opened.outcome,
+              ...(options.dryRunReason === 'simulated-states'
+                ? { dryRunReason: options.dryRunReason }
+                : {}),
               ...(expiresAt ? { expiresAt: expiresAt.toISOString() } : {}),
               ...(opened.mrUrl ? { mrUrl: opened.mrUrl } : {}),
             },
@@ -505,7 +502,7 @@ export function createExceptionDecisions(options: {
     id: string,
     body: { reason: string; mergeRequestClosed?: boolean },
   ): Promise<ExceptionDecisionResponse> {
-    return decide(admin, id, async request => {
+    return decide(id, async request => {
       const confirmed = await assertNothingLeftOpen(
         request,
         body.mergeRequestClosed,
@@ -523,6 +520,7 @@ export function createExceptionDecisions(options: {
             details: {
               requestId: request.id,
               service: request.apisToEnable[0],
+              ownRequest: request.actorEmail === admin,
               ...(confirmed ? { mergeRequestClosed: true } : {}),
             },
           });

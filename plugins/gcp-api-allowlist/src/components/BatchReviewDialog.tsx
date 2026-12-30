@@ -8,9 +8,11 @@ import {
   MAX_REASON_LENGTH,
   MergedApiRow,
   RepositoryCheck,
+  DryRunReason,
 } from '@gcp-backstage/backstage-plugin-gcp-api-allowlist-common';
 import { gcpApiAllowlistApiRef } from '../api/AllowlistClient';
 import { repositoryCheckText } from './repositoryCheckText';
+import { dryRunText } from './dryRunText';
 import { Dialog, ErrorPanel } from './shared';
 import { StagedToggles, warningText } from './Switchboard';
 
@@ -55,6 +57,7 @@ export function BatchReviewDialog(props: {
   rows: MergedApiRow[];
   staged: StagedToggles;
   shadowMode: boolean;
+  dryRunReason?: DryRunReason;
   /** Auto-merge is on: the server is asked what to announce. Off: nothing is said or sent about it. */
   autoMerge?: boolean;
   onApplied: (result: ChangeSubmitResponse) => void;
@@ -149,8 +152,8 @@ export function BatchReviewDialog(props: {
         </Text>
         {props.shadowMode && (
           <Text as="p">
-            Dry run: nothing sent. Shadow mode is on: the merge request is not
-            opened, the audit log records the diff.
+            {dryRunText(props.dryRunReason)} The merge request is not opened,
+            the audit log records the diff.
           </Text>
         )}
         {checking && (

@@ -358,18 +358,63 @@ describe('the administration view', () => {
     );
   });
 
-  it('offers no decision on one’s own request, and says why', async () => {
+  it('offers a decision on one’s own request, and says that it is one’s own', async () => {
+    const api = admin({
+      listExceptions: jest.fn(async () => ({
+        items: [asked('7', { actorEmail: 'admin@example.com' })],
+        total: 1,
+      })),
+    });
+    open(api);
+    const found = await row();
+    expect(found).toHaveTextContent('Your own request');
+    fireEvent.click(within(found).getByRole('button', { name: /^Approve/ }));
+    const dialog = await screen.findByRole('dialog');
+    expect(dialog).toHaveTextContent(
+      'This is your own request: the audit log records it as such.',
+    );
+    expect(
+      within(dialog).getByRole('button', { name: 'Approve' }),
+    ).toBeDisabled();
+    expect(api.approveException).not.toHaveBeenCalled();
+  });
+
+  it('marks a decided request approved by its own requester', async () => {
     open(
       admin({
         listExceptions: jest.fn(async () => ({
-          items: [asked('7', { actorEmail: 'admin@example.com' })],
+          items: [
+            asked('7', {
+              status: 'MR_OPEN',
+              actorEmail: 'admin@example.com',
+              approvedBy: 'admin@example.com',
+            }),
+          ],
           total: 1,
         })),
       }),
     );
-    const found = await row();
-    expect(within(found).queryByRole('button')).not.toBeInTheDocument();
-    expect(found).toHaveTextContent('Your own request');
+    expect(await row()).toHaveTextContent('Approved by its requester');
+  });
+
+  it('shows in the history a request approved by its requester', async () => {
+    open(
+      mockApi({
+        getHistory: jest.fn(async () => ({
+          items: [
+            historyItem({
+              kind: 'EXCEPTION',
+              actorEmail: 'admin@example.com',
+              approvedBy: 'admin@example.com',
+            }),
+          ],
+        })),
+      }),
+      `/a?project=${ID_A}`,
+    );
+    expect(
+      await screen.findByText('Approved by its requester'),
+    ).toBeInTheDocument();
   });
 
   it('pages, filters by project and shows the decided requests', async () => {

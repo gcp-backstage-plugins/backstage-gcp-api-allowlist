@@ -220,6 +220,19 @@ describe('the audit log', () => {
     spy.mockRestore();
   });
 
+  it('says of a decision that it was on one’s own request', async () => {
+    open(
+      admin({
+        listAudit: jest.fn(async () => ({
+          items: [{ ...entry, ownRequest: true }],
+          total: 1,
+          actions: [],
+        })),
+      }),
+    );
+    expect(await screen.findByText('own request')).toBeInTheDocument();
+  });
+
   it('saves the export as a CSV file', async () => {
     const create = jest.fn(() => 'blob:journal');
     const revoke = jest.fn();

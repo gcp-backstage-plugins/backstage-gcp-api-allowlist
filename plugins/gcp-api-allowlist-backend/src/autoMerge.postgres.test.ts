@@ -122,6 +122,8 @@ const versionOf = (content: string) =>
 
 async function start(
   options: {
+    /** `gcpCore.clients.mode` left unset: gcp-core simulates the states. */
+    simulatedClients?: boolean;
     plugin?: Record<string, unknown>;
     gitops?: Record<string, unknown>;
     coreShadow?: boolean;
@@ -215,6 +217,8 @@ async function start(
   const data = {
     gcpCore: {
       shadowMode: options.coreShadow ?? false,
+      // Real states unless a test asks for gcp-core's default, its simulator.
+      ...(options.simulatedClients ? {} : { clients: { mode: 'google' } }),
       gitops: {
         ...(options.noProvider ? {} : { provider: 'gitlab' }),
         autoMerge: { environments: options.environments ?? ['env-a'] },
@@ -1313,4 +1317,36 @@ describeWithPostgres('what counts as the repository checked (#94)', () => {
     },
     20_000,
   );
+});
+
+// Operator, on #21: simulated states while writes are on block the real sending.
+describeWithPostgres('simulated states with writes on', () => {
+  let app: Awaited<ReturnType<typeof start>> | undefined;
+  afterEach(async () => {
+    await app?.close();
+    app = undefined;
+  });
+
+  it('makes a change a dry run only, and says why on the response and in the audit log', async () => {
+    app = await start({ simulatedClients: true });
+    const res = await app.send(['alpha']);
+    expect(res.status).toBe(201);
+    expect(res.body).toMatchObject({
+      request: { status: 'REJECTED', shadow: true },
+      dryRunReason: 'simulated-states',
+    });
+    expect(app.forge.opened).toEqual([]);
+    expect(
+      (await app.audit('gcp-api-allowlist.change.open')).at(-1)!.details,
+    ).toMatchObject({ dryRunReason: 'simulated-states' });
+    expect((await app.apis()).body.autoMerge).toBeUndefined();
+  });
+
+  it('sends as before with real states', async () => {
+    app = await start();
+    const res = await app.send(['alpha']);
+    expect(res.body.request.shadow).toBe(false);
+    expect(res.body.dryRunReason).toBeUndefined();
+    expect(app.forge.opened).toHaveLength(1);
+  });
 });

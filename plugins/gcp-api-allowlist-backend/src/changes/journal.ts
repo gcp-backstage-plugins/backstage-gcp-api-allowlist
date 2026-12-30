@@ -80,6 +80,9 @@ export function createJournal(options: {
         action: row.action,
         project: row.target,
         dryRun: row.dryRun,
+        ...(typeof own.ownRequest === 'boolean'
+          ? { ownRequest: own.ownRequest }
+          : {}),
         ...(row.reason ? { reason: row.reason } : {}),
         ...(apis ? { apis } : {}),
         ...(outcome ? { outcome } : {}),
@@ -151,6 +154,13 @@ export function createJournal(options: {
       {
         header: 'Dry run',
         key: (e: JournalEntry) => (e.dryRun ? 'yes' : 'no'),
+      },
+      {
+        header: 'Own request',
+        key: (e: JournalEntry) => {
+          if (e.ownRequest === undefined) return '';
+          return e.ownRequest ? 'yes' : 'no';
+        },
       },
       { header: 'Reason', key: 'reason' },
       { header: 'Merge request', key: 'mrUrl' },

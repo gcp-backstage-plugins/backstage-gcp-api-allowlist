@@ -386,6 +386,12 @@ the page itself.
 
 With `gcpApiAllowlist.simulated: true`, or gcp-core's `clients.mode: simulated` (its default), the states of the APIs
 and the drift are **invented**, whatever the projects: the page, the API (`sampleData: true`) and the start log say so.
+
+**While the states are invented, nothing is sent, even with shadow mode off**: every change and every approval is a dry
+run, and the page, the response (`dryRunReason: "simulated-states"`), the audit log and the start log say why. If your
+merge requests stopped after an upgrade, `gcpCore.clients.mode` is unset or `simulated`: set
+`gcpCore.clients.mode: google` (the backend then reads the real states: give its identity the read access of
+`docs/iam-permissions.md`), restart, and check that the page no longer says "Sample data".
 ## Administration: exception requests
 
 A developer asks for a `restricted` API from their project; a holder of `gcp.apiallowlist.admin.manage` decides, from
@@ -410,8 +416,10 @@ access to the project in gcp-core. Give the permission to the administrators onl
 - **Reject** needs a reason, which the requester reads in the history of the project.
 - The requester is told through gcp-core's notification provider (`gcpCore.notifications`); nothing is sent in shadow
   mode.
-- Proposed, pending a decision of the operator (`docs/DECISIONS.md`, proposed `exceptions.self-approval`): nobody decides their
-  own request.
+- A holder of the permission **may decide their own request**. It is never automatic: it waits for the same explicit
+  decision, the dialog says that it is their own, the audit log records `ownRequest: true` (CSV column "Own request"),
+  and the decided requests and the project history say "Approved by its requester". If a second person has to approve
+  in your organisation, do not give both rights to the same people.
 
 The **Audit log** section of the same view lists the journal, newest first and paged by the server: who did what to
 which project, the APIs, the outcome, the reason, the merge request and the ticket of the change it names. It filters
@@ -438,7 +446,8 @@ the source at once, without waiting for the schedule.
    switchboard by category. A user with `read` only sees disabled switches with the reason.
 4. In shadow mode, stage a toggle on a test project and apply: the audit log shows `shadow_skip` with the exact diff
    that would have been committed. Review the diff with the IaC owner.
-5. Only then set `shadowMode: false` (an operator decision) and repeat with one real request. Set
+5. Only then set `shadowMode: false` (an operator decision) and repeat with one real request. Have
+   `gcpCore.clients.mode: google`: with its default, `simulated`, nothing is sent whatever the shadow switches. Set
    `gcpCore.shadowMode: false` at the same time: it is `true` by default, even without a `gcpCore` block, and the plugin
    stays in shadow mode while either switch is on. **Upgrade note** (gcp-core 0.2.0): gcp-core's switch now also covers
    the writes of its Google clients. This plugin only reads through them, so its behaviour does not change; another

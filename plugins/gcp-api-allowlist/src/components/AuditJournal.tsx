@@ -272,6 +272,7 @@ function Entries(props: { items: JournalEntry[] }) {
                 >
                   {entry.outcome && <Text as="div">{entry.outcome}</Text>}
                   {entry.dryRun && <Text as="div">dry run</Text>}
+                  {entry.ownRequest && <Text as="div">own request</Text>}
                   {entry.reason && <Text as="div">{entry.reason}</Text>}
                   <Flex gap="2" style={{ flexWrap: 'wrap' }}>
                     {httpsUrl(entry.mrUrl) && (

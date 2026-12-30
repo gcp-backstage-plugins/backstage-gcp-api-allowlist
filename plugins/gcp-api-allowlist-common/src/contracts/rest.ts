@@ -208,7 +208,17 @@ export interface ProjectsResponse {
   shadowMode: boolean;
   /** The API states and the drift are made up by a simulator, whatever the projects: the UI says so. */
   sampleData?: boolean;
+  /** Why nothing is sent; set with `shadowMode`. */
+  dryRunReason?: DryRunReason;
 }
+
+/**
+ * Why writes are recorded and not sent: a shadow mode switch, or writes turned on while the states of the APIs are
+ * still made up (`gcpCore.clients.mode: simulated`, its default).
+ *
+ * @public
+ */
+export type DryRunReason = 'shadow-mode' | 'simulated-states';
 
 /** `GET /v1/projects/:projectId/apis` (spec §6.2). @public */
 export type ProjectApisResponse =
@@ -239,6 +249,8 @@ export interface ChangeSubmitResponse {
   diff: ToggleBatchDiff;
   /** In shadow mode: what the dry run could check in the Git repository. */
   repositoryCheck?: RepositoryCheck;
+  /** A dry run: why. */
+  dryRunReason?: DryRunReason;
 }
 
 /** `POST /v1/projects/:projectId/exceptions`. @public */
@@ -250,7 +262,7 @@ export interface ExceptionSubmitResponse {
 export interface MeResponse {
   /** Holds `gcp.apiallowlist.admin.manage`. */
   admin: boolean;
-  /** For an administrator: their address, so that the page offers no decision on their own requests. */
+  /** For an administrator: their address, so that the page says which requests are their own. */
   email?: string;
   /** For an administrator: a decision would be recorded and nothing sent (shadow mode or sample data). */
   dryRun?: boolean;
@@ -303,6 +315,8 @@ export interface ExceptionDecisionResponse {
   request: ChangeRequestView;
   /** An approval in shadow mode: what reading the Git repository said. */
   repositoryCheck?: RepositoryCheck;
+  /** An approval recorded as a dry run: why. */
+  dryRunReason?: DryRunReason;
 }
 
 const day = z.iso.date();
@@ -344,6 +358,8 @@ export interface JournalEntry {
   reason?: string;
   /** Recorded in shadow mode: nothing was sent. */
   dryRun: boolean;
+  /** A decision on an exception: whether whoever decided had asked for it. */
+  ownRequest?: boolean;
   /** `+api` enabled, `-api` disabled. */
   apis?: string[];
   outcome?: string;

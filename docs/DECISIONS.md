@@ -17,6 +17,8 @@ bind this repository are recorded here.
 
 | Date | Scope key | Decision | Source | Status |
 |---|---|---|---|---|
+| 2026-12-28 | `exceptions.self-approval` | May somebody approve their own request? Yes, everywhere: allowed, and recorded in the audit log, as in GCA. | Operator, decision sheet of 2026-12-28 (https://github.com/gcp-backstage-plugins/backstage-gcp-api-allowlist/issues/21#issuecomment-8214564421) | in force |
+| 2026-12-28 | `shadow.simulated-states` | States of the APIs simulated while writes are on: block the real sending, a change is then a dry run only; to be announced to adopters. | Operator, decision sheet of 2026-12-28 (https://github.com/gcp-backstage-plugins/backstage-gcp-api-allowlist/issues/21#issuecomment-8214564421) | in force |
 | 2026-12-25 | `gitops.auto-merge-delivery` | Auto-merge is delivered only once gcp-core protects a change request against lost changes (met: gcp-backstage-plugins/backstage-gcp-core#115 was merged before gcp-backstage-plugins/backstage-gcp-api-allowlist#80), and it is off by default. | Operator, decision sheet of 2026-12-25, question 12 | in force |
 | 2026-12-23 | `ui.backstage-ui` | The whole plugin suite draws its screens with `@backstage/ui`, the official Backstage component library, and its design tokens: no hand-made control where the library has one (#63). Reason: the screens look and behave like the rest of a Backstage portal; replaces nothing. | Operator, 2026-12-23 (orchestrator relay; same key in gcp-core's `docs/DECISIONS.md`) | in force |
 | 2026-12-23 | `deps.ldapts` | The 7-day age gate is waived for `ldapts@9.3.11` only, the transitive dependency of `gcp-core-node` at the pinned commit; the exception in `.yarnrc.yml` is removed after 2026-12-29, and the gate stays on for everything else. Reason: the pin that carries the `@backstage/ui` kit needs it; replaces nothing. | Operator, 2026-12-23 (orchestrator relay; same key in gcp-core's `docs/DECISIONS.md`) | in force |
@@ -53,8 +55,6 @@ table because `.harness/scripts/decisions-check.py` knows no `proposed` status.
   project only), or an element of `filePathTemplate` holds `{projectId}` and no `{environment}` (and no element is `.` or `..`).
 - `gitops.auto-merge-announced` (#34, proposed 2026-12-24): auto-merge is asked only when the sender says the review
   announced it (`autoMerge: true`); an API client that does not say so gets a request that waits for a review.
-- `exceptions.self-approval` (#21, proposed 2026-12-27): nobody approves or rejects their own exception request,
-  administrators included; another administrator decides it (a restricted API needs a second person).
 - `exceptions.reject-open-merge-request` (#21, proposed 2026-12-27): a request whose approval failed after its merge
   request was opened cannot be rejected while that merge request is open or merged, so that the requester never reads
   "rejected" while the change may still happen; the plugin closes nothing itself.
