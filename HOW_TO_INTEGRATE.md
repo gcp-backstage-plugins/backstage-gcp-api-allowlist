@@ -401,7 +401,8 @@ merge requests stopped after an upgrade, `gcpCore.clients.mode` is unset or `sim
 Invented states decide nothing that is kept: a merged request stays `MERGED` until real states show it. A request
 stored `APPLIED` by an earlier version may have been judged on invented ones: once the states are real, each is judged
 again the first time its history is read, and one the project does not show goes back to `MERGED` (audited, `from:
-APPLIED`), unless a later request changed the same API since. So does one that somebody has since undone by hand.
+APPLIED`), unless a later request that was merged (`MERGED` or `APPLIED`) asked the opposite for every API that
+differs. So does one that somebody has since undone by hand. The administration queue judges the same way.
 ## Administration: exception requests
 
 A developer asks for a `restricted` API from their project; a holder of `gcp.apiallowlist.admin.manage` decides, from

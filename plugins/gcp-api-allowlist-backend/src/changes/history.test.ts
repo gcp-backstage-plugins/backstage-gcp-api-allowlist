@@ -477,13 +477,9 @@ describe('createHistoryTracker', () => {
 
 // ADR 0007: applied is what the live state shows; an earlier version could store it from invented states.
 describe('a request stored as applied before the states were known to be real', () => {
-  async function judged(
-    enabled: string[] | undefined,
-    newer?: 'MERGED' | 'REJECTED',
-  ) {
+  async function judged(enabled: string[] | undefined) {
     const changes = createMemoryChangeStore();
     const old = await seed(changes, 'APPLIED', { mrId: '6' });
-    if (newer) await seed(changes, newer, { mrId: '7' });
     const audit = createInMemoryAuditLog();
     const tracker = createHistoryTracker({
       changes,
@@ -531,12 +527,77 @@ describe('a request stored as applied before the states were known to be real', 
     expect(a.status).toBe('APPLIED');
     expect(a.unjudged).toHaveLength(1);
   });
+});
 
-  it('is left alone when a later merged request changed the same API since', async () => {
-    expect((await judged(contradicted, 'MERGED')).status).toBe('APPLIED');
+// Which later requests can have changed an API since: the ones that were merged, and only towards the other state.
+describe('what explains that an old applied request no longer shows', () => {
+  const X = 'allowed.googleapis.com';
+  type Later = {
+    status:
+      | 'MR_OPEN'
+      | 'MERGED'
+      | 'APPLIED'
+      | 'REJECTED'
+      | 'FAILED'
+      | 'PENDING_APPROVAL';
+    enable?: boolean;
+    shadow?: boolean;
+  };
+  async function add(
+    changes: ReturnType<typeof createMemoryChangeStore>,
+    { status, enable = false, shadow = false }: Later,
+  ) {
+    const row = await changes.create({
+      projectId: PROJECT_A,
+      actorEmail: 'dev@example.com',
+      kind: 'SELF_SERVICE',
+      apisToEnable: enable ? [X] : [],
+      apisToDisable: enable ? [] : [X],
+      status,
+      shadow,
+      now: NOW,
+    });
+    return row.id;
+  }
+  /** The status of the old "enable X", judged while the project does not show X. */
+  async function judge(before: Later[], after: Later[]) {
+    const changes = createMemoryChangeStore();
+    for (const request of before) await add(changes, request);
+    const old = await add(changes, { status: 'APPLIED', enable: true });
+    for (const request of after) await add(changes, request);
+    const tracker = createHistoryTracker({
+      changes,
+      ledger: ledgerOf(changes),
+      gitops: provider({}),
+      repository: REPO,
+      logger: mockServices.logger.mock(),
+      enabledServices: async () => [],
+    });
+    await tracker.confirm(PROJECT_A);
+    return changes.rows.find(r => r.id === old)!.status;
+  }
+
+  it.each<[string, Later, string]>([
+    ['merged, disabling it', { status: 'MERGED' }, 'APPLIED'],
+    ['applied, disabling it', { status: 'APPLIED' }, 'APPLIED'],
+    ['merged, enabling it too', { status: 'MERGED', enable: true }, 'MERGED'],
+    ['still open', { status: 'MR_OPEN' }, 'MERGED'],
+    ['closed without a merge', { status: 'REJECTED' }, 'MERGED'],
+    ['a dry run', { status: 'REJECTED', shadow: true }, 'MERGED'],
+    ['failed', { status: 'FAILED' }, 'MERGED'],
+    ['waiting for an approval', { status: 'PENDING_APPROVAL' }, 'MERGED'],
+  ])('a later request %s: %s', async (_name, later, expected) => {
+    expect(await judge([], [later])).toBe(expected);
   });
 
-  it('is judged when the later request on the API was refused', async () => {
-    expect((await judged(contradicted, 'REJECTED')).status).toBe('MERGED');
+  it('is never an earlier request', async () => {
+    expect(await judge([{ status: 'MERGED' }], [])).toBe('MERGED');
+  });
+
+  it('orders requests by number, not as text: the tenth comes after the ninth', async () => {
+    const eight: Later[] = Array.from({ length: 8 }, () => ({
+      status: 'FAILED',
+    }));
+    expect(await judge(eight, [{ status: 'MERGED' }])).toBe('APPLIED');
   });
 });

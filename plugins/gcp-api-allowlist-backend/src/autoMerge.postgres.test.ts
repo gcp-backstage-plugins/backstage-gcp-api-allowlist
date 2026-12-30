@@ -342,6 +342,8 @@ async function start(
       request(server)
         .post(`${base}/super/exceptions/${id}/${decision}`)
         .send(body),
+    queue: (status: 'pending' | 'decided') =>
+      request(server).get(`${base}/super/exceptions?status=${status}`),
     preview: (services: string[], id = ID_A) =>
       request(server)
         .post(`${base}/projects/${id}/changes/preview`)
@@ -1418,3 +1420,34 @@ describeWithPostgres('what invented states are allowed to decide', () => {
     });
   });
 });
+
+describeWithPostgres(
+  'the administration queue and an old applied exception',
+  () => {
+    let app: Awaited<ReturnType<typeof start>> | undefined;
+    afterEach(async () => {
+      await app?.close();
+      app = undefined;
+    });
+
+    it.each([
+      ['real: judged again before it is shown', false, 'MERGED'],
+      ['simulated: left as stored', true, 'APPLIED'],
+    ])('states %s', async (_name, simulatedClients, status) => {
+      app = await start({ simulatedClients });
+      const now = new Date();
+      await app.knex('api_change_requests').insert({
+        project_id: ID_A,
+        actor_email: 'dev@example.com',
+        kind: 'EXCEPTION',
+        apis_enable_json: JSON.stringify(['restricted.googleapis.com']),
+        apis_disable_json: '[]',
+        status: 'APPLIED',
+        created_at: now,
+        updated_at: now,
+      });
+      const res = await app.queue('decided');
+      expect(res.body.items.map((i: any) => i.status)).toEqual([status]);
+    });
+  },
+);

@@ -154,14 +154,32 @@ export function createHistoryTracker(options: {
     };
   }
 
-  /** A later request that may have changed one of the same APIs: the state says nothing of this one any more. */
-  function superseded(item: HistoryItem, items: HistoryItem[]) {
-    const apis = new Set([...item.apisToEnable, ...item.apisToDisable]);
-    return items.some(
+  /**
+   * Whether later requests account for every API that no longer shows what `item` asked. Only one that was merged
+   * can have changed the project (open, refused, failed, waiting and dry runs cannot), and only towards the other
+   * state. Ids are the order of the requests.
+   */
+  function superseded(
+    item: ChangeRequest,
+    items: ChangeRequest[],
+    enabled: readonly string[],
+  ) {
+    const later = items.filter(
       other =>
         Number(other.id) > Number(item.id) &&
-        ['MR_OPEN', 'MERGED', 'APPLIED'].includes(other.status) &&
-        [...other.apisToEnable, ...other.apisToDisable].some(a => apis.has(a)),
+        (other.status === 'MERGED' || other.status === 'APPLIED'),
+    );
+    const shows = (apisToEnable: string[], apisToDisable: string[]) =>
+      isBatchApplied({ apisToEnable, apisToDisable }, enabled);
+    return (
+      item.apisToEnable.every(
+        api =>
+          shows([api], []) || later.some(o => o.apisToDisable.includes(api)),
+      ) &&
+      item.apisToDisable.every(
+        api =>
+          shows([], [api]) || later.some(o => o.apisToEnable.includes(api)),
+      )
     );
   }
 
@@ -198,7 +216,7 @@ export function createHistoryTracker(options: {
       }
       const shown = isBatchApplied(item, enabled);
       if (item.status === 'APPLIED') {
-        if (shown || superseded(item, items)) {
+        if (shown || superseded(item, items, enabled)) {
           await store(item, { appliedFromRealState: true });
           out.push(item);
         } else {
@@ -240,7 +258,22 @@ export function createHistoryTracker(options: {
     return reconcile(projectId, items);
   }
 
-  return { list };
+  /**
+   * Judges the merged and the never judged applied requests of a project on the states, without asking the forge:
+   * for a view that shows them outside the project's history.
+   */
+  async function confirm(projectId: string): Promise<void> {
+    const requests = await options.changes.listByProject(projectId, 500);
+    await reconcile(
+      projectId,
+      requests.map(r => ({
+        ...r,
+        gitopsStatus: trackChangeRequest(r).display,
+      })),
+    );
+  }
+
+  return { list, confirm };
 }
 
 export type HistoryTracker = ReturnType<typeof createHistoryTracker>;

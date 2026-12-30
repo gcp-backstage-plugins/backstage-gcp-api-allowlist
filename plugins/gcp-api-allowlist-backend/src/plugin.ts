@@ -419,6 +419,23 @@ export const gcpApiAllowlistPlugin = createBackendPlugin({
               preview: async () => ({}),
             };
 
+        const tracker = createHistoryTracker({
+          changes: stores.changes,
+          ledger,
+          gitops,
+          repository: targetRepoUrl
+            ? repositoryFromUrl(targetRepoUrl)
+            : undefined,
+          // Nothing kept is judged on invented states (ADR 0007).
+          ...(sampleData
+            ? {}
+            : {
+                enabledServices: (projectId: string) =>
+                  serviceUsage.listEnabledServices(projectId),
+              }),
+          logger,
+        });
+
         httpRouter.use(
           createApiRouter({
             httpAuth: deps.httpAuth,
@@ -442,6 +459,7 @@ export const gcpApiAllowlistPlugin = createBackendPlugin({
                 ).map(row => row.action as string),
             }),
             decisions: createExceptionDecisions({
+              confirmApplied: tracker.confirm,
               changes: stores.changes,
               ledger,
               audit,
@@ -467,24 +485,8 @@ export const gcpApiAllowlistPlugin = createBackendPlugin({
               lock,
               ledger,
             }),
-            history: createHistoryTracker({
-              changes: stores.changes,
-              ledger,
-              gitops,
-              repository: targetRepoUrl
-                ? repositoryFromUrl(targetRepoUrl)
-                : undefined,
-              // Nothing kept is judged on invented states (ADR 0007).
-              ...(sampleData
-                ? {}
-                : {
-                    enabledServices: (projectId: string) =>
-                      serviceUsage.listEnabledServices(projectId),
-                  }),
-              logger,
-            }).list,
+            history: tracker.list,
             shadowMode,
-            ...(dryRunReason ? { dryRunReason } : {}),
             ...(dryRunReason ? { dryRunReason } : {}),
             ...(autoMergeOn
               ? {

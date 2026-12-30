@@ -49,6 +49,8 @@ export function createExceptionDecisions(options: {
   /** The services the project really has (Service Usage), for "applied" (ADR 0007). */
   enabledServices: (projectId: string) => Promise<readonly string[]>;
   logger: LoggerService;
+  /** Judges the never judged applied requests of a project on real states, before the queue shows them. */
+  confirmApplied?: (projectId: string) => Promise<void>;
   now?: () => Date;
 }) {
   const now = options.now ?? (() => new Date());
@@ -550,8 +552,21 @@ export function createExceptionDecisions(options: {
     });
   }
 
+  /** The queue. A decided request is not shown `APPLIED` on the word of an earlier version (ADR 0007). */
+  async function list(
+    query: Parameters<Stores['changes']['listExceptions']>[0],
+  ) {
+    const page = await options.changes.listExceptions(query);
+    const applied = new Set(
+      page.items.filter(i => i.status === 'APPLIED').map(i => i.projectId),
+    );
+    if (!options.confirmApplied || applied.size === 0) return page;
+    for (const projectId of applied) await options.confirmApplied(projectId);
+    return options.changes.listExceptions(query);
+  }
+
   return {
-    list: options.changes.listExceptions,
+    list,
     approve,
     reject,
   };
