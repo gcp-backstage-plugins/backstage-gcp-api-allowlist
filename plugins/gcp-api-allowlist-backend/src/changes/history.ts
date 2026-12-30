@@ -1,3 +1,4 @@
+import { isGcpCoreError } from '@gcp-backstage/backstage-plugin-gcp-core-common';
 import type { LoggerService } from '@backstage/backend-plugin-api';
 import {
   GCP_API_ALLOWLIST_PLUGIN_ID,
@@ -18,6 +19,28 @@ const HTTPS = /^https:\/\/\S+$/;
 /** Projects whose live state is read at once when a page of requests is judged. */
 const JUDGED_AT_ONCE = 4;
 const JUDGE_TIMEOUT_MS = 5_000;
+/** How long a project that refused its live state is left alone by the queue. */
+const REFUSED_FOR_MS = 60 * 60 * 1000;
+
+/**
+ * Whether a failed read says something of that project only (refused, missing, not accepted), and nothing of the
+ * next one. A time-out, the network, a quota, a server error and a failed sign-in are of everybody.
+ */
+function ofThisProjectOnly(error: unknown) {
+  if (!isGcpCoreError(error)) return false;
+  const { status, rateLimited } = (error.details ?? {}) as {
+    status?: number;
+    rateLimited?: boolean;
+  };
+  if (rateLimited || status === 401 || status === 429) return false;
+  if (error.code === 'NOT_FOUND' || error.code === 'FORBIDDEN') return true;
+  return (
+    error.code === 'UPSTREAM_ERROR' &&
+    status !== undefined &&
+    status >= 400 &&
+    status < 500
+  );
+}
 
 type LiveState =
   | 'unavailable'
@@ -61,6 +84,8 @@ export function createHistoryTracker(options: {
   now?: () => Date;
 }) {
   const now = options.now ?? (() => new Date());
+  /** Per replica: the projects that refused, and until when the queue does not ask them again. */
+  const refused = new Map<string, number>();
 
   async function live(request: ChangeRequest): Promise<LiveState> {
     const ref = {
@@ -292,16 +317,18 @@ export function createHistoryTracker(options: {
       applied.set(r.projectId, [...(applied.get(r.projectId) ?? []), r]);
     }
     const todo: Array<[string, ChangeRequest[]]> = [];
+    const unchecked: string[] = [];
+    const leave = (items: ChangeRequest[]) =>
+      unchecked.push(...items.map(i => i.id));
     for (const [projectId, items] of applied) {
       const unjudged = new Set(
         await options.changes.listUnjudgedApplied(projectId),
       );
       const left = items.filter(i => unjudged.has(i.id));
-      if (left.length > 0) todo.push([projectId, left]);
+      if (left.length === 0) continue;
+      if ((refused.get(projectId) ?? 0) > now().getTime()) leave(left);
+      else todo.push([projectId, left]);
     }
-    const unchecked: string[] = [];
-    const leave = (items: ChangeRequest[]) =>
-      unchecked.push(...items.map(i => i.id));
     const read = options.enabledServices;
     if (!read) {
       todo.forEach(([, items]) => leave(items));
@@ -331,13 +358,20 @@ export function createHistoryTracker(options: {
         let enabled: readonly string[];
         try {
           enabled = await within(projectId);
-        } catch {
+        } catch (error) {
           // The error text may name a credential or a URL: it is not logged.
+          leave(items);
+          if (ofThisProjectOnly(error)) {
+            refused.set(projectId, now().getTime() + REFUSED_FOR_MS);
+            options.logger.warn(
+              `Live state of ${projectId} refused: its applied requests are not checked`,
+            );
+            continue;
+          }
           options.logger.warn(
             `Live state of ${projectId} unavailable: its applied requests are not checked, and no other project is asked`,
           );
           stopped = true;
-          leave(items);
           return;
         }
         const first = items.reduce((a, b) =>

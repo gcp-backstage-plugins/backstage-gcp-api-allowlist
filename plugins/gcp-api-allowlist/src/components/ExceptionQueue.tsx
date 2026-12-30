@@ -36,7 +36,11 @@ type Decision = { kind: 'approve' | 'reject'; request: ChangeRequestView };
  * The exception requests (spec §4.3): the ones waiting, oldest first, with their decisions, or the decided ones. The
  * server pages and filters them.
  */
-export function ExceptionQueue(props: { email?: string; dryRun?: boolean }) {
+export function ExceptionQueue(props: {
+  email?: string;
+  dryRun?: boolean;
+  sampleData?: boolean;
+}) {
   const api = useApi(gcpApiAllowlistApiRef);
   const [status, setStatus] = useState<'pending' | 'decided'>('pending');
   const [project, setProject] = useState('');
@@ -233,8 +237,9 @@ export function ExceptionQueue(props: { email?: string; dryRun?: boolean }) {
       )}
       {queue?.unchecked && (
         <Text as="p" role="status">
-          Some applied requests could not be checked on their project: they are
-          marked. Read this view again later.
+          {props.sampleData
+            ? 'Some applied requests are marked as not checked: they cannot be checked while the states are samples.'
+            : 'Some applied requests could not be checked on their project: they are marked. Read this view again later.'}
         </Text>
       )}
       {body}

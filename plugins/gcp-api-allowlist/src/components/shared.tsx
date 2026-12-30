@@ -1,6 +1,12 @@
 import { AllowlistApiError } from '../api/AllowlistClient';
 import { formatUtc } from './formatUtc';
-import { ReactNode, useCallback, useEffect, useRef } from 'react';
+import {
+  ReactNode,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+} from 'react';
 import {
   Alert,
   Button,
@@ -54,25 +60,43 @@ export function ErrorPanel(props: {
   error?: unknown;
   onRetry?: () => void;
 }) {
+  const box = useRef<HTMLDivElement>(null);
+  // A Retry that succeeds takes the panel away with the focus on it: it goes to what stands there now.
+  useLayoutEffect(() => {
+    const node = box.current;
+    return () => {
+      if (!node?.contains(document.activeElement)) return;
+      const content = node.parentElement;
+      queueMicrotask(() => {
+        const lost =
+          !document.activeElement || document.activeElement === document.body;
+        if (!content?.isConnected || !lost) return;
+        content.tabIndex = -1;
+        content.focus();
+      });
+    };
+  }, []);
   return (
-    <Alert
-      role="alert"
-      status="danger"
-      icon
-      my="2"
-      style={WRAPPED}
-      title={props.title}
-      description={
-        props.error !== undefined ? errorText(props.error) : undefined
-      }
-      customActions={
-        props.onRetry && (
-          <Button variant="secondary" onPress={props.onRetry}>
-            Retry
-          </Button>
-        )
-      }
-    />
+    <div ref={box}>
+      <Alert
+        role="alert"
+        status="danger"
+        icon
+        my="2"
+        style={WRAPPED}
+        title={props.title}
+        description={
+          props.error !== undefined ? errorText(props.error) : undefined
+        }
+        customActions={
+          props.onRetry && (
+            <Button variant="secondary" onPress={props.onRetry}>
+              Retry
+            </Button>
+          )
+        }
+      />
+    </div>
   );
 }
 

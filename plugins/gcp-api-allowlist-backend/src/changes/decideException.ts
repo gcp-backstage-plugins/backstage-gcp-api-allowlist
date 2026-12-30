@@ -566,10 +566,12 @@ export function createExceptionDecisions(options: {
       return page;
     }
     const { unchecked } = await options.judgeApplied(page.items);
-    return {
-      ...(await options.changes.listExceptions(query)),
-      ...(unchecked.length > 0 ? { unchecked } : {}),
-    };
+    const read = await options.changes.listExceptions(query);
+    // Another view may have judged one meanwhile: only what still reads as applied is marked.
+    const still = unchecked.filter(id =>
+      read.items.some(i => i.id === id && i.status === 'APPLIED'),
+    );
+    return { ...read, ...(still.length > 0 ? { unchecked: still } : {}) };
   }
 
   return {

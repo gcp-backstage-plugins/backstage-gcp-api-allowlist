@@ -11,7 +11,11 @@ const SECTIONS = [
 ];
 
 /** The administrator's view (spec §4.3), shown to holders of `gcp.apiallowlist.admin.manage` only. */
-export function AdminView(props: { email?: string; dryRun?: boolean }) {
+export function AdminView(props: {
+  email?: string;
+  dryRun?: boolean;
+  sampleData?: boolean;
+}) {
   const [params, setParams] = useSearchParams();
   const section =
     SECTIONS.find(s => s.id === params.get('section')) ?? SECTIONS[0];
@@ -36,7 +40,11 @@ export function AdminView(props: { email?: string; dryRun?: boolean }) {
       {section.id === 'audit' && <AuditJournal />}
       {section.id === 'catalog' && <CatalogStatus />}
       {section.id === 'exceptions' && (
-        <ExceptionQueue email={props.email} dryRun={props.dryRun} />
+        <ExceptionQueue
+          email={props.email}
+          dryRun={props.dryRun}
+          sampleData={props.sampleData}
+        />
       )}
     </Flex>
   );

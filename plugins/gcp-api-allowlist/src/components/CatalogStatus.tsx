@@ -9,7 +9,7 @@ import type {
 import { KpiTile } from '@gcp-backstage/backstage-plugin-gcp-core-react';
 import { gcpApiAllowlistApiRef } from '../api/AllowlistClient';
 import { formatUtc } from './formatUtc';
-import { ErrorPanel, WRAPPED } from './shared';
+import { ErrorPanel, WRAPPED, outcomeUnknown } from './shared';
 
 const TIERS: Array<[ApiTier, string]> = [
   ['locked', 'Locked'],
@@ -99,7 +99,12 @@ export function CatalogStatus() {
       await load();
       setOutcome(SYNCED[result.outcome] ?? result.outcome);
     } catch (e) {
-      setSyncError(e);
+      if (outcomeUnknown(e)) {
+        await load();
+        setOutcome(
+          'The answer was lost: it is not known whether the catalog was synced. The status was read again.',
+        );
+      } else setSyncError(e);
     }
     setBusy(false);
   }

@@ -241,7 +241,13 @@ export function AllowlistPage() {
 
   let body: ReactNode;
   if (administering) {
-    body = <AdminView email={me?.email} dryRun={me?.dryRun} />;
+    body = (
+      <AdminView
+        email={me?.email}
+        dryRun={me?.dryRun}
+        sampleData={projects.response?.sampleData}
+      />
+    );
   } else if (projects.error !== undefined) {
     const unreachable =
       !(projects.error instanceof AllowlistApiError) ||
