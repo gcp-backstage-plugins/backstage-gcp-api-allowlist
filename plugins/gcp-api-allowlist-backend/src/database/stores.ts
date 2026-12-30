@@ -302,6 +302,40 @@ export function createStores(knex: Knex) {
       return rows.filter(r => isBranchAttempt(r.branch, branch)).length;
     },
 
+    async get(id: string): Promise<ChangeRequest | undefined> {
+      const row = await knex('api_change_requests').where({ id }).first();
+      return row ? toChangeRequest(row) : undefined;
+    },
+
+    /** Exception requests, pending ones oldest first, decided ones latest first. */
+    async listExceptions(query: {
+      decided: boolean;
+      project?: string;
+      limit: number;
+      offset: number;
+    }): Promise<{ items: ChangeRequest[]; total: number }> {
+      const match = () => {
+        const q = knex('api_change_requests').where({ kind: 'EXCEPTION' });
+        if (query.decided) q.whereNot({ status: 'PENDING_APPROVAL' });
+        else q.where({ status: 'PENDING_APPROVAL' });
+        if (query.project) {
+          const like = `%${query.project.replace(/[\\%_]/g, '\\$&')}%`;
+          q.where('project_id', 'like', like);
+        }
+        return q;
+      };
+      const [{ count }] = await match().count({ count: '*' });
+      const order = query.decided ? 'desc' : 'asc';
+      const rows = await match()
+        .orderBy([
+          { column: query.decided ? 'updated_at' : 'created_at', order },
+          { column: 'id', order },
+        ])
+        .limit(query.limit)
+        .offset(query.offset);
+      return { items: rows.map(toChangeRequest), total: Number(count) };
+    },
+
     async listOpen(projectId: string): Promise<ChangeRequest[]> {
       const rows = await knex('api_change_requests')
         .where({ project_id: projectId })

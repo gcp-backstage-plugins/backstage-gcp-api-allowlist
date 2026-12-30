@@ -383,6 +383,32 @@ the page itself.
 
 With `gcpApiAllowlist.simulated: true`, or gcp-core's `clients.mode: simulated` (its default), the states of the APIs
 and the drift are **invented**, whatever the projects: the page, the API (`sampleData: true`) and the start log say so.
+## Administration: exception requests
+
+A developer asks for a `restricted` API from their project; a holder of `gcp.apiallowlist.admin.manage` decides, from
+the **Administration** view of the same page (`?view=admin`). Nobody else sees the view, and the administrator needs no
+access to the project in gcp-core. Give the permission to the administrators only, in your permission policy.
+
+- **Approve**, choosing "no expiry" or a last day (a day left unfinished is never read as "no expiry"; over the API,
+  `expiresAt` is required, `null` for none): the plugin opens the merge request that enables the API (titled "approved
+  exception", naming the approver and the expiry, never merged by itself), records the exception and the ITSM event
+  (`itsm.recordExceptionDecisions`). **The expiry disables nothing**: after it, the API shows as drift if it is still
+  enabled.
+- In **shadow mode** (the plugin's or gcp-core's) or with **sample data**, an approval is recorded as a dry run: no
+  merge request, ticket or message, and **no exception becomes active**. It does not come back when you turn writes on:
+  the requester asks again.
+- If an approval fails after the merge request was opened, approve again: the same merge request is kept. If its
+  address could not be saved, the approval is refused (`merge-request-exists`, with the branch): merge or close the
+  request of that branch (`<branchPrefix>/<project>/exception-<request id>`), delete the branch, and approve again.
+- Such a request is **not rejected while its merge request can still be merged** (proposed, `docs/DECISIONS.md`
+  `exceptions.reject-open-merge-request`): close the merge request first; once merged, approve to record it. With its
+  address lost, or when it cannot be read (deleted, or the forge unreachable), the administrator confirms that none of
+  the branch is open or merged. The plugin closes nothing itself.
+- **Reject** needs a reason, which the requester reads in the history of the project.
+- The requester is told through gcp-core's notification provider (`gcpCore.notifications`); nothing is sent in shadow
+  mode.
+- Proposed, pending a decision of the operator (`docs/DECISIONS.md`, proposed `exceptions.self-approval`): nobody decides their
+  own request.
 
 ## Phase 6. Verify
 

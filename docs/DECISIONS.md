@@ -54,4 +54,9 @@ table because `.harness/scripts/decisions-check.py` knows no `proposed` status.
   project only), or an element of `filePathTemplate` holds `{projectId}` and no `{environment}` (and no element is `.` or `..`).
 - `gitops.auto-merge-announced` (#34, proposed 2026-12-24): auto-merge is asked only when the sender says the review
   announced it (`autoMerge: true`); an API client that does not say so gets a request that waits for a review.
+- `exceptions.self-approval` (#21, proposed 2026-12-27): nobody approves or rejects their own exception request,
+  administrators included; another administrator decides it (a restricted API needs a second person).
+- `exceptions.reject-open-merge-request` (#21, proposed 2026-12-27): a request whose approval failed after its merge
+  request was opened cannot be rejected while that merge request is open or merged, so that the requester never reads
+  "rejected" while the change may still happen; the plugin closes nothing itself.
 - `gitops.auto-merge` itself was decided by the operator on 2026-12-23 (table above).

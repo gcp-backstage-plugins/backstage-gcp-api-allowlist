@@ -154,6 +154,10 @@ export function mockApi(
     submitChanges: jest.fn(),
     requestException: jest.fn(),
     getHistory: jest.fn(async () => ({ items: [] })),
+    getMe: jest.fn(async () => ({ admin: false })),
+    listExceptions: jest.fn(async () => ({ items: [], total: 0 })),
+    approveException: jest.fn(),
+    rejectException: jest.fn(),
     ...overrides,
   } as unknown as jest.Mocked<GcpApiAllowlistApi>;
 }

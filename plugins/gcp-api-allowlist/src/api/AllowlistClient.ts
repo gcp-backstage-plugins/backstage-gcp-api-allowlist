@@ -1,6 +1,13 @@
 import { createApiRef } from '@backstage/core-plugin-api';
 import {
   ApiErrorBody,
+  ApproveException,
+  approveExceptionSchema,
+  ExceptionDecisionResponse,
+  ExceptionQueueResponse,
+  MeResponse,
+  RejectException,
+  rejectExceptionSchema,
   ChangeBatchRequest,
   ChangePreviewResponse,
   changeBatchRequestSchema,
@@ -36,6 +43,21 @@ export interface GcpApiAllowlistApi {
     request: ExceptionRequest,
   ): Promise<ExceptionSubmitResponse>;
   getHistory(projectId: string): Promise<HistoryResponse>;
+  /** What the user may do beyond their projects. */
+  getMe(): Promise<MeResponse>;
+  listExceptions(query: {
+    status: 'pending' | 'decided';
+    project?: string;
+    page: number;
+  }): Promise<ExceptionQueueResponse>;
+  approveException(
+    id: string,
+    body: ApproveException,
+  ): Promise<ExceptionDecisionResponse>;
+  rejectException(
+    id: string,
+    body: RejectException,
+  ): Promise<ExceptionDecisionResponse>;
 }
 
 /**
@@ -134,6 +156,53 @@ export class GcpApiAllowlistClient implements GcpApiAllowlistApi {
 
   getHistory(projectId: string): Promise<HistoryResponse> {
     return this.call(`/projects/${encodeURIComponent(projectId)}/history`);
+  }
+
+  getMe(): Promise<MeResponse> {
+    return this.call('/me');
+  }
+
+  listExceptions(query: {
+    status: 'pending' | 'decided';
+    project?: string;
+    page: number;
+  }): Promise<ExceptionQueueResponse> {
+    const params = new URLSearchParams({
+      status: query.status,
+      page: String(query.page),
+      ...(query.project ? { project: query.project } : {}),
+    });
+    return this.call(`/super/exceptions?${params}`);
+  }
+
+  approveException(
+    id: string,
+    body: ApproveException,
+  ): Promise<ExceptionDecisionResponse> {
+    return this.decide(id, 'approve', approveExceptionSchema.safeParse(body));
+  }
+
+  rejectException(
+    id: string,
+    body: RejectException,
+  ): Promise<ExceptionDecisionResponse> {
+    return this.decide(id, 'reject', rejectExceptionSchema.safeParse(body));
+  }
+
+  private decide(
+    id: string,
+    decision: 'approve' | 'reject',
+    body: { success: boolean; data?: unknown },
+  ): Promise<ExceptionDecisionResponse> {
+    if (!body.success) return invalid();
+    return this.call(
+      `/super/exceptions/${encodeURIComponent(id)}/${decision}`,
+      {
+        method: 'POST',
+        headers: JSON_HEADERS,
+        body: JSON.stringify(body.data),
+      },
+    );
   }
 
   private async call<T>(path: string, init?: RequestInit): Promise<T> {

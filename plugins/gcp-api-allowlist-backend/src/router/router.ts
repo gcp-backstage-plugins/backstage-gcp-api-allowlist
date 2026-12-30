@@ -8,7 +8,11 @@ import {
   BasicPermission,
 } from '@backstage/plugin-permission-common';
 import {
+  approveExceptionSchema,
   changeBatchRequestSchema,
+  exceptionQueueQuerySchema,
+  MeResponse,
+  rejectExceptionSchema,
   exceptionRequestSchema,
   gcpApiAllowlistAdminManagePermission,
   gcpApiAllowlistProjectReadPermission,
@@ -28,6 +32,7 @@ import type { CatalogSnapshot } from '../catalog/catalogSync';
 import type { ChangeSubmitter } from '../changes/submitChanges';
 import type { JobResult } from '../database/jobs';
 import { UnprocessableError } from '../changes/errors';
+import type { ExceptionDecisions } from '../changes/decideException';
 import type { ExceptionRequester } from '../changes/requestException';
 import {
   ProjectApiReader,
@@ -59,8 +64,10 @@ export function createApiRouter(options: {
   permissions: PermissionsService;
   identity: UserIdentityResolver;
   reader: ProjectApiReader;
-  submitter: ChangeSubmitter;
+  submitter: Pick<ChangeSubmitter, 'submit' | 'preview'>;
   exceptions: ExceptionRequester;
+  /** The administrator's side of the exception requests. */
+  decisions?: ExceptionDecisions;
   history: (projectId: string, limit: number) => Promise<HistoryItem[]>;
   /** Effective shadow mode, shown to users as a dry-run banner. */
   shadowMode: boolean;
@@ -242,6 +249,82 @@ export function createApiRouter(options: {
       const user = await requireUser(req, gcpApiAllowlistProjectReadPermission);
       const project = await options.reader.findProject(user, projectId(req));
       res.json({ items: await options.history(project.projectId, 50) });
+    }),
+  );
+
+  router.get(
+    '/v1/me',
+    handle(async (req, res) => {
+      const { credentials, ok } = await allowed(
+        req,
+        gcpApiAllowlistAdminManagePermission,
+      );
+      const body: MeResponse = { admin: ok };
+      if (ok) {
+        body.dryRun = options.shadowMode || Boolean(options.sampleData);
+        // An administrator the catalog does not name still gets the views.
+        body.email = await options.identity.resolve(credentials).then(
+          identity => identity.email,
+          () => undefined,
+        );
+      }
+      res.json(body);
+    }),
+  );
+
+  router.get(
+    '/v1/super/exceptions',
+    handle(async (req, res) => {
+      await requireUser(req, gcpApiAllowlistAdminManagePermission);
+      const query = exceptionQueueQuerySchema.safeParse(req.query);
+      if (!query.success) throw invalidRequest(query.error);
+      const { status, project, page, pageSize } = query.data;
+      res.json(
+        await options.decisions!.list({
+          decided: status === 'decided',
+          project: project || undefined,
+          limit: pageSize,
+          offset: (page - 1) * pageSize,
+        }),
+      );
+    }),
+  );
+
+  router.post(
+    '/v1/super/exceptions/:id/approve',
+    handle(async (req, res) => {
+      const admin = await requireUser(
+        req,
+        gcpApiAllowlistAdminManagePermission,
+      );
+      const body = approveExceptionSchema.safeParse(req.body ?? {});
+      if (!body.success) throw invalidRequest(body.error);
+      res.json(
+        await options.decisions!.approve(
+          admin.email,
+          String(req.params.id),
+          body.data,
+        ),
+      );
+    }),
+  );
+
+  router.post(
+    '/v1/super/exceptions/:id/reject',
+    handle(async (req, res) => {
+      const admin = await requireUser(
+        req,
+        gcpApiAllowlistAdminManagePermission,
+      );
+      const body = rejectExceptionSchema.safeParse(req.body);
+      if (!body.success) throw invalidRequest(body.error);
+      res.json(
+        await options.decisions!.reject(
+          admin.email,
+          String(req.params.id),
+          body.data,
+        ),
+      );
     }),
   );
 

@@ -42,7 +42,7 @@ const FILE = `projects/dev/${PROJECT_A}/apis.auto.tfvars`;
 function app(options: {
   allow: string[];
   syncResult?: 'ran' | 'already-running';
-  submitter?: ChangeSubmitter;
+  submitter?: Pick<ChangeSubmitter, 'submit' | 'preview'>;
   /** Extra projects of the simulated resolver. */
   extraProjects?: SimulatedProject[];
   credentials?: BackstageCredentials;

@@ -36,6 +36,7 @@ import {
 } from './catalog/sources';
 import { createHistoryTracker } from './changes/history';
 import { createDatabaseLedger } from './changes/ledger';
+import { createExceptionDecisions } from './changes/decideException';
 import { createExceptionRequester } from './changes/requestException';
 import { AutoMergeScope, scopeRefusal } from './changes/autoMerge';
 import { hasOwnFile, suspectProjectKeys } from './changes/projectFiles';
@@ -55,6 +56,7 @@ import {
   trackGitOps,
   trackServiceUsage,
 } from './health/telemetry';
+import { knownChangeRequests } from './projects/knownChangeRequests';
 import { createProjectApiReader } from './projects/projectApis';
 import {
   createSimulatedIacProvider,
@@ -234,7 +236,11 @@ export const gcpApiAllowlistPlugin = createBackendPlugin({
               },
             })
           : deps.gcpCore.gitops;
-        const gitops = trackGitOps(provider, telemetry, 'UX');
+        const gitops = trackGitOps(
+          knownChangeRequests(provider),
+          telemetry,
+          'UX',
+        );
         const itsm = settings.simulated
           ? createSimulatedItsmHook()
           : deps.gcpCore.itsm;
@@ -412,6 +418,24 @@ export const gcpApiAllowlistPlugin = createBackendPlugin({
             }),
             reader,
             submitter,
+            decisions: createExceptionDecisions({
+              changes: stores.changes,
+              ledger,
+              audit,
+              lock,
+              ...('openException' in submitter ? { submitter } : {}),
+              catalog: () => catalogSync.current().catalog,
+              itsm,
+              recordInItsm: settings.itsm.recordExceptionDecisions,
+              notifications: deps.gcpCore.notifications,
+              enabledServices: projectId =>
+                serviceUsage.listEnabledServices(projectId),
+              ...(submitterSettings?.requestPageUrl
+                ? { pageUrl: submitterSettings.requestPageUrl }
+                : {}),
+              dryRun: shadowMode || sampleData,
+              logger,
+            }),
             exceptions: createExceptionRequester({
               reader,
               changes: stores.changes,

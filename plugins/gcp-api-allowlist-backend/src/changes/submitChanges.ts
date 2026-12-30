@@ -127,6 +127,14 @@ function branchLeft(
   );
 }
 
+/**
+ * A branch as a sentence can carry it: gcp-core's error filter replaces a run of 32 characters or more, so its
+ * parts are then told apart.
+ */
+export function branchInWords(branch: string) {
+  return redactText(branch) === branch ? branch : branch.split('/').join(' / ');
+}
+
 /** Without a ledger (tests of other modules): the writes run one after the other, with no transaction. */
 export function directLedger(
   changes: Pick<ChangeStore, 'create' | 'update'>,
@@ -250,7 +258,7 @@ export type AutoMergeRefusal =
   | 'file-unversioned'
   | 'not-announced';
 
-const FILE_CHANGED = 'file-changed';
+export const FILE_CHANGED = 'file-changed';
 
 const fileChanged = () =>
   new GcpCoreError(
@@ -283,6 +291,8 @@ export function changeDescription(input: {
   branch: string;
   requestPageUrl?: string;
   autoMerge?: boolean;
+  /** An approved exception (spec §4.3): who approved it and until when. */
+  exception?: { requestId: string; approvedBy: string; expiresAt?: Date };
 }) {
   const where = input.requestPageUrl
     ? `${input.requestPageUrl}?project=${encodeURIComponent(input.projectId)}`
@@ -308,6 +318,17 @@ export function changeDescription(input: {
     };
     return [
       `Requested by ${input.actorEmail} from Backstage (${GCP_API_ALLOWLIST_PLUGIN_ID}).`,
+      input.exception
+        ? `Approved exception (request ${
+            input.exception.requestId
+          }) for a restricted API. Approved by ${input.exception.approvedBy}${
+            input.exception.expiresAt
+              ? `, until ${input.exception.expiresAt
+                  .toISOString()
+                  .slice(0, 10)}. The expiry disables nothing by itself`
+              : ', with no expiry'
+          }.`
+        : '',
       `Project: ${input.projectId}${
         // The environment comes from the project resolver (labels, configuration): shown only when it is a plain name.
         input.environment && /^[\w.-]+$/.test(input.environment)
@@ -622,6 +643,7 @@ export function createChangeSubmitter(options: {
     version: string | undefined;
     branch: string;
     autoMerge: boolean;
+    exception?: Parameters<typeof changeDescription>[0]['exception'];
   }): OpenInput {
     const { projectId, environment, diff, path, before, after, branch } = input;
     const changed = [
@@ -631,7 +653,9 @@ export function createChangeSubmitter(options: {
     // Title, commit subject and ITSM summary are capped (forgeText) at their length once gcp-core made them inert;
     // the description lists what fits there, and the file change holds every API.
     const title = fitList(
-      `API allowlist: ${projectId}: ${diff.summary}`,
+      `API allowlist: ${projectId}: ${
+        input.exception ? 'approved exception ' : ''
+      }${diff.summary}`,
       changed,
       FORGE_TITLE_MAX_LENGTH,
       inertLengthBound,
@@ -649,6 +673,7 @@ export function createChangeSubmitter(options: {
         apisToDisable: diff.apisToDisable,
         branch,
         autoMerge: input.autoMerge,
+        ...(input.exception ? { exception: input.exception } : {}),
         ...(settings.requestPageUrl
           ? { requestPageUrl: settings.requestPageUrl }
           : {}),
@@ -1439,7 +1464,194 @@ export function createChangeSubmitter(options: {
     return ticket;
   }
 
-  return { submit, preview };
+  /**
+   * The change request of an approved exception (spec §4.3): the same file, patcher, check and shadow boundary as a
+   * self-service change, one API added, never merged by itself. The caller holds the project's lock and records the
+   * decision: nothing here writes a request row. `audit` takes what shadowWrite records.
+   */
+  async function openException(input: {
+    projectId: string;
+    environment: string | undefined;
+    requesterEmail: string;
+    adminEmail: string;
+    service: string;
+    requestId: string;
+    expiresAt?: Date;
+    /** Shadow mode or sample data: the repository is read, nothing is opened. */
+    dryRun: boolean;
+    audit: AuditLog;
+    /** Called with the branch just before anything is written on it, so that it is never lost. */
+    onWrite: (branch: string) => Promise<void>;
+  }): Promise<{
+    outcome: 'opened' | 'dry-run' | 'already-enabled';
+    branch?: string;
+    mrId?: string;
+    mrUrl?: string;
+    repositoryCheck?: RepositoryCheck;
+  }> {
+    const { projectId, environment, service } = input;
+    const path = projectFile(projectId, environment);
+    const read = deadline();
+    let file: Awaited<ReturnType<GcpGitOpsProvider['readFileVersion']>>;
+    try {
+      file = await read(
+        options.gitops.readFileVersion(
+          settings.repository,
+          path,
+          settings.targetBranch,
+        ),
+      );
+    } catch (error) {
+      throw sanitizeProviderError(error, 'read-failed');
+    }
+    const before = file?.content ?? '';
+    if (before.trim() === '') {
+      throw new GcpCoreError(
+        'CONFLICT',
+        'the IaC file of the project cannot be patched',
+        { reason: file === undefined ? 'iac-file-missing' : 'iac-file-empty' },
+      );
+    }
+    let after: string;
+    try {
+      after = options.patcher.applyPatch({
+        projectId,
+        environment,
+        currentFileContent: before,
+        apisToEnable: [service],
+        apisToDisable: [],
+        actorEmail: input.requesterEmail,
+      });
+    } catch (error) {
+      if (error instanceof PatchError) {
+        throw new GcpCoreError('CONFLICT', 'the IaC file cannot be patched', {
+          reason: error.code,
+          ...(options.patchMessageIsSafe ? { message: error.message } : {}),
+        });
+      }
+      throw new GcpCoreError('INTERNAL', 'patch failed');
+    }
+    if (after === before) return { outcome: 'already-enabled' };
+
+    const diff: ToggleBatchDiff = {
+      ok: true,
+      apisToEnable: [service],
+      apisToDisable: [],
+      summary: '+1 / -0',
+      refusals: [],
+      noOps: [],
+      warnings: [],
+    };
+    // One branch per request, whatever the file holds: approving again cannot open a second merge request.
+    // One branch per request, whatever the file holds.
+    const branch = `${settings.branchPrefix}/${projectId}/exception-${input.requestId}`;
+    const openInput = (): OpenInput =>
+      changeInput({
+        projectId,
+        actorEmail: input.requesterEmail,
+        environment,
+        diff,
+        path,
+        before,
+        after,
+        version: file?.version,
+        branch,
+        autoMerge: false,
+        exception: {
+          requestId: input.requestId,
+          approvedBy: input.adminEmail,
+          expiresAt: input.expiresAt,
+        },
+      });
+    const shadow = settings.shadowMode || input.dryRun;
+    let repositoryCheck: RepositoryCheck | undefined;
+    if (shadow) {
+      const { check, error } = await checkRepository(
+        read,
+        projectId,
+        1,
+        openInput,
+      );
+      if (error) throw error;
+      repositoryCheck = check;
+    }
+    /** The provider's own refusals, told as for a change; a taken branch is this request's earlier attempt. */
+    const open = async () => {
+      await input.onWrite(branch);
+      try {
+        return await options.gitops.openChangeRequest(openInput());
+      } catch (error) {
+        const details = (
+          error as { details?: { reason?: unknown; branchLeft?: unknown } }
+        )?.details;
+        if (details?.branchLeft !== undefined) {
+          throw branchLeft(error, settings.branchPrefix, projectId);
+        }
+        if (details?.reason === 'branch_exists') {
+          throw new GcpCoreError(
+            'CONFLICT',
+            `an earlier approval left the branch ${branchInWords(
+              branch,
+            )}: merge or close its merge request and delete the branch, then approve again`,
+            { reason: 'merge-request-exists' },
+          );
+        }
+        if (
+          details?.reason === 'file_moved' ||
+          details?.reason === FILE_CHANGED
+        ) {
+          throw fileChanged();
+        }
+        throw sanitizeProviderError(error, 'open-failed');
+      }
+    };
+    const written = await shadowWrite({
+      shadowMode: shadow,
+      logger: options.logger,
+      action: `${ACTION}.open`,
+      target: projectId,
+      actor: input.adminEmail,
+      audit: input.audit,
+      details: {
+        branch,
+        file: path,
+        apisToEnable: [service],
+        apisToDisable: [],
+        ...(shadow
+          ? { fileChange: fileChangeSummary(before, after), repositoryCheck }
+          : {}),
+      },
+      write: open,
+    });
+    if (!written.executed || written.result.status === 'shadow_skip') {
+      return { outcome: 'dry-run', branch, repositoryCheck };
+    }
+    if (written.result.status !== 'opened') {
+      return { outcome: 'already-enabled' };
+    }
+    return {
+      outcome: 'opened',
+      branch,
+      mrId: written.result.changeRequest?.id,
+      mrUrl: written.result.changeRequest?.url || undefined,
+    };
+  }
+
+  /** What the forge says of the change request opened for an exception. */
+  function exceptionState(request: {
+    mrId: string;
+    mrUrl?: string;
+    branch?: string;
+  }) {
+    return options.gitops.getChangeRequestState({
+      repository: settings.repository,
+      id: request.mrId,
+      url: request.mrUrl ?? '',
+      branch: request.branch ?? '',
+    });
+  }
+
+  return { submit, preview, openException, exceptionState };
 }
 
 export type ChangeSubmitter = ReturnType<typeof createChangeSubmitter>;

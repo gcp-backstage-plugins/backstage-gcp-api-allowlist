@@ -91,6 +91,10 @@ The page of a developer, with sample data (the plugin's simulated projects, shad
 
 ![The page: the projects of the user with their drift, then the APIs of one project by category, each with its tier, its state and what can be done](docs/screenshots/self-service.png)
 
+The administrator's queue of exception requests (sample data):
+
+![The Administration view: the waiting exception requests with their project, API, requester and justification, each with Approve and Reject](docs/screenshots/exception-queue.png)
+
 ## How it works
 
 ### An API change, step by step

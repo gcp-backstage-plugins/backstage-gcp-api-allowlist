@@ -1,7 +1,8 @@
-import type { ReactNode } from 'react';
+import { ReactNode, useCallback, useEffect, useRef } from 'react';
 import {
   Alert,
   Button,
+  DatePicker,
   Dialog as BuiDialog,
   DialogBody,
   DialogFooter,
@@ -95,5 +96,73 @@ export function Dialog(props: {
       <DialogBody style={WRAPPED}>{props.children}</DialogBody>
       <DialogFooter>{props.actions}</DialogFooter>
     </BuiDialog>
+  );
+}
+
+const DATE_CLASS = 'gcp-api-allowlist-date';
+
+/** What a date field holds: a whole day (`YYYY-MM-DD`), nothing, or a day begun and not finished. */
+export type DateEntry =
+  | { state: 'empty' | 'incomplete' }
+  | { state: 'day'; day: string };
+
+/**
+ * A day, typed or picked from a calendar. A day begun and not finished is said as such, never taken for none: the
+ * library gives a value for a whole date only, and may keep the last one while a part is erased, so the parts
+ * themselves are read.
+ */
+export function DateField(props: {
+  label: string;
+  onChange: (entry: DateEntry) => void;
+}) {
+  const box = useRef<HTMLDivElement>(null);
+  const day = useRef('');
+  const last = useRef('empty');
+  // Read when a part changes: the observer stays the same, so that no change falls between two of them.
+  const changed = useRef(props.onChange);
+  changed.current = props.onChange;
+  const report = useCallback(() => {
+    const parts = [
+      ...(box.current?.querySelectorAll('[role="spinbutton"]') ?? []),
+    ];
+    // The library's own mark: the word it says for an empty part is in the browser's language.
+    const empty = parts.filter(part =>
+      part.hasAttribute('data-placeholder'),
+    ).length;
+    let entry: DateEntry = { state: 'incomplete' };
+    if (empty === parts.length) entry = { state: 'empty' };
+    else if (empty === 0 && day.current) {
+      entry = { state: 'day', day: day.current };
+    }
+    const key = entry.state === 'day' ? entry.day : entry.state;
+    if (key === last.current) return;
+    last.current = key;
+    changed.current(entry);
+  }, []);
+  useEffect(() => {
+    const node = box.current;
+    if (!node) return undefined;
+    const observer = new MutationObserver(report);
+    observer.observe(node, {
+      subtree: true,
+      attributes: true,
+      attributeFilter: ['data-placeholder'],
+    });
+    return () => observer.disconnect();
+  }, [report]);
+  return (
+    <div ref={box}>
+      {/* The library's empty segments reach 4.03:1 in the dark theme (axe: 4.5:1 is needed). */}
+      <style>{`.${DATE_CLASS} [role='spinbutton'][data-placeholder] { color: var(--bui-fg-primary); }`}</style>
+      <DatePicker
+        className={DATE_CLASS}
+        label={props.label}
+        granularity="day"
+        onChange={value => {
+          day.current = value ? value.toString() : '';
+          report();
+        }}
+      />
+    </div>
   );
 }
