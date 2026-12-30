@@ -85,6 +85,8 @@ export function createApiRouter(options: {
     environment: string | undefined,
   ) => boolean;
   syncCatalog: () => Promise<JobResult>;
+  /** Audits a sync somebody asked for ("Sync now"). */
+  recordSync?: (actor: string, outcome: string) => Promise<void>;
   /** Reloads the catalog when another replica changed it (catalogSync.refresh). */
   refreshCatalog?: () => Promise<void>;
   logger: LoggerService;
@@ -373,7 +375,10 @@ export function createApiRouter(options: {
   router.post(
     '/v1/super/catalog/sync',
     handle(async (req, res) => {
-      await requireUser(req, gcpApiAllowlistAdminManagePermission);
+      const admin = await requireUser(
+        req,
+        gcpApiAllowlistAdminManagePermission,
+      );
       const result = await options.syncCatalog();
       if (result.status === 'already-running') {
         throw new GcpCoreError(
@@ -384,6 +389,7 @@ export function createApiRouter(options: {
           },
         );
       }
+      await options.recordSync?.(admin.email, result.outcome);
       res.json(result);
     }),
   );

@@ -140,6 +140,24 @@ describeWithPostgres('the journal (#24)', () => {
   });
 
   // An address is filtered by: it must not reach a URL, so an access log.
+  it('records who asked for a catalog sync and what it gave', async () => {
+    const a = await started();
+    const before = (await a.audit('gcp-api-allowlist.catalog.sync')).length;
+    await a.post('/super/catalog/sync', DEV);
+    await a.post('/super/catalog/sync', ADMIN);
+    const entries = await a.audit('gcp-api-allowlist.catalog.sync');
+    expect(entries).toHaveLength(before + 1);
+    expect(entries[entries.length - 1]).toEqual({ outcome: 'ok' });
+    const listed = await a.post('/super/audit/search', ADMIN, {
+      action: 'gcp-api-allowlist.catalog.sync',
+    });
+    expect(listed.body.items[0]).toMatchObject({
+      actor: 'admin@example.com',
+      project: '*',
+      outcome: 'ok',
+    });
+  });
+
   it('takes its filters in the body, never in the URL', async () => {
     const a = await started();
     for (const url of ['/super/audit', '/super/audit.csv']) {

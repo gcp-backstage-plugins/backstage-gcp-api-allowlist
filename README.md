@@ -99,6 +99,10 @@ The audit log, filtered and exported as CSV (sample data):
 
 ![The Audit log section of the Administration view: filters by project, person, action and day, then who did what to which project](docs/screenshots/audit-log.png)
 
+The catalog status, with "Sync now" (sample data):
+
+![The Catalog section of the Administration view: the active catalog, its commit, the last check and the number of APIs per tier](docs/screenshots/catalog-status.png)
+
 ## How it works
 
 ### An API change, step by step

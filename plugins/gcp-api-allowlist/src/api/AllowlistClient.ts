@@ -3,6 +3,8 @@ import {
   ApiErrorBody,
   ApproveException,
   AuditFilter,
+  CatalogResponse,
+  CatalogSyncResponse,
   JournalResponse,
   approveExceptionSchema,
   ExceptionDecisionResponse,
@@ -47,6 +49,9 @@ export interface GcpApiAllowlistApi {
   getHistory(projectId: string): Promise<HistoryResponse>;
   /** What the user may do beyond their projects. */
   getMe(): Promise<MeResponse>;
+  getCatalog(): Promise<CatalogResponse>;
+  /** Reads the catalog source now. */
+  syncCatalog(): Promise<CatalogSyncResponse>;
   listAudit(filter: AuditFilter & { page: number }): Promise<JournalResponse>;
   /** The CSV of every entry that matches. */
   exportAudit(filter: AuditFilter): Promise<Blob>;
@@ -217,6 +222,14 @@ export class GcpApiAllowlistClient implements GcpApiAllowlistApi {
     body: RejectException,
   ): Promise<ExceptionDecisionResponse> {
     return this.decide(id, 'reject', rejectExceptionSchema.safeParse(body));
+  }
+
+  getCatalog(): Promise<CatalogResponse> {
+    return this.call('/catalog');
+  }
+
+  syncCatalog(): Promise<CatalogSyncResponse> {
+    return this.call('/super/catalog/sync', { method: 'POST' });
   }
 
   // A person is filtered by their address: the filters go in the body, never in the URL.

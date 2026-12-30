@@ -1,3 +1,4 @@
+import type { CatalogIssue, LoadedCatalog } from '../engine/catalog';
 import { z } from 'zod';
 import type { MergedApiRow } from '../engine/merge';
 import type { ToggleBatchDiff } from '../engine/batch';
@@ -357,6 +358,28 @@ export interface JournalResponse {
   total: number;
   /** The actions the journal holds, to filter by. */
   actions: string[];
+}
+
+/** `GET /v1/catalog`: the active catalog, and the last time its source was read. @public */
+export interface CatalogResponse {
+  catalog: LoadedCatalog | null;
+  /** Commit of the source, or a hash of its content. */
+  commitSha: string | null;
+  /** When the active catalog was taken. */
+  syncedAt: string | null;
+  lastAttempt: {
+    at: string;
+    commitSha?: string;
+    status: 'ok' | 'kept-last-known-good' | 'invalid' | 'source-error';
+    issues: CatalogIssue[];
+    warnings: CatalogIssue[];
+  } | null;
+}
+
+/** `POST /v1/super/catalog/sync`. @public */
+export interface CatalogSyncResponse {
+  status: 'ran';
+  outcome: string;
 }
 
 /** Error envelope of every route (SUITE §5). @public */
