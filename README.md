@@ -24,16 +24,17 @@
 </p>
 
 > [!IMPORTANT]
-> Pre-alpha, LOT-001 in review. See [Progress](#progress).
+> Pre-alpha. See [Progress](#progress).
 
 **TL;DR**: letting developers enable any Google Cloud API is a security and cost risk; asking the platform team for
 each one is slow. This plugin sits in between: a declarative **allowlist catalog** (allowed, restricted, forbidden,
 locked), a **switchboard** per project scoped by gcp-core, **batch changes applied as GitLab merge requests or
 GitHub pull requests** to your Terraform, YAML or JSON, an **exception request** for restricted APIs and the
-**drift** of each project on its switchboard. Planned, not built yet: the exception approval queue and a scheduled
-drift scan (LOT-003), KPIs and CSV exports (LOT-004). Read-only on Google Cloud, shadow mode by default. Also known as
-an API whitelist or whitelisting tool; this project says allowlist. Status: **pre-alpha, LOT-001 in review** (see
-[Progress](#progress)).
+**drift** of each project on its switchboard. Administrators decide the exception requests (their own included, and the
+audit log says so), read and export the audit log and check the catalog. Planned, not built yet: a scheduled drift
+scan across projects (#22), KPIs and trend charts (#25), and CSV exports of the other tables (#26). Read-only on Google
+Cloud, shadow mode by default. Also known as an API whitelist or whitelisting tool; this project says allowlist.
+Status: **pre-alpha** (see [Progress](#progress)).
 
 ## Install
 
@@ -73,9 +74,9 @@ All changes and what to do when you upgrade: [CHANGELOG.md](CHANGELOG.md).
 | Developers open a ticket for every API, or hold `serviceusage.services.enable` and enable anything | A **switchboard** offers only the APIs the catalog allows, per project and environment |
 | Which APIs are approved lives in a wiki page nobody reads | A **catalog in Git** (`kind: ApiAllowlistCatalog`, `schemas/api-allowlist-catalog.schema.json`), validated in CI, reviewed like code |
 | API changes are ClickOps, invisible to the IaC | Each change is a **merge or pull request** that patches only the list in your IaC file |
-| Restricted APIs (AI, GPU, data egress) need e-mails and spreadsheets | An **exception request** with a justification, recorded as pending and audited; approval, expiry and the admin queue are planned (LOT-003) |
-| Nobody knows which projects run forbidden or uncataloged APIs | **Drift** on the switchboard, computed each time a project is read: forbidden enabled, restricted without exception, locked disabled, uncataloged; a scheduled scan across projects is planned (LOT-003) |
-| Compliance and adoption are guessed | Planned (LOT-004): **KPIs and CSV exports** (compliance rate, top APIs, lead time to apply) |
+| Restricted APIs (AI, GPU, data egress) need e-mails and spreadsheets | An **exception request** with a justification, which an administrator approves, with an optional expiry, or rejects with a reason; every decision is audited |
+| Nobody knows which projects run forbidden or uncataloged APIs | **Drift** on the switchboard, computed each time a project is read: forbidden enabled, restricted without exception, locked disabled, uncataloged; a scheduled scan across projects is planned (#22) |
+| Compliance and adoption are guessed | The **audit log** is filtered and exported as CSV. Planned: **KPIs** (compliance rate, top APIs, lead time to apply) and exports of the other tables (LOT-004) |
 
 **Change history statuses.** *Merge request open* (or *Pipeline running*) while the merge or pull request is open;
 *Rejected* when it was closed without merge; *Merged, not applied yet* once merged, while the project's live state does
@@ -109,15 +110,17 @@ The catalog status, with "Sync now" (sample data):
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/diagrams/functional-dark.svg">
-  <img src="docs/diagrams/functional.svg" width="100%" alt="Path of an API change: a developer signed in to Backstage picks a project, sees each API on the switchboard with its catalog tier, live state and drift, reviews a batch of allowed APIs and applies it; the server checks it or refuses it, patches the project's IaC file, then either records the diff only (shadow mode, the default) or opens a merge or pull request; once the adopter's pipeline has applied it, the change history shows it as applied. A restricted API becomes a pending exception request, with no approval screen yet">
+  <img src="docs/diagrams/functional.svg" width="100%" alt="Path of an API change: a developer signed in to Backstage picks a project, sees each API on the switchboard with its catalog tier, live state and drift, reviews a batch of allowed APIs and applies it; the server checks it or refuses it, patches the project's IaC file, then either records the diff only (shadow mode, the default) or opens a merge or pull request; once the adopter's pipeline has applied it, the change history shows it as applied. A restricted API becomes an exception request, which an administrator approves or rejects">
 </picture>
 
 1. **Pick a project.** The list holds only the projects gcp-core lets you read.
 2. **Switchboard.** Each API shows its catalog tier (the catalog file is read from Git on a schedule), its live state
    (read from the Google Cloud project) and its drift. Only `allowed` APIs have a switch; `forbidden` and `locked`
    ones have none.
-3. **Restricted API.** You send an exception request with a justification. It is recorded as pending: the screen where
-   an admin approves it does not exist yet.
+3. **Restricted API.** You send an exception request with a justification. A holder of
+   `gcp.apiallowlist.admin.manage` approves it in the **Administration** view (the same patch, then a merge or pull
+   request, or a dry run) or rejects it with a reason you read in the history. They may decide their own request; the
+   audit log records that it was theirs.
 4. **Review the batch**, then **Apply via GitOps**, with an optional reason.
 5. **Checks on the server**: permission, `configure` access to the project, catalog rules, no identical request
    already open. A failed check refuses the batch and sends nothing.
@@ -137,7 +140,7 @@ The catalog status, with "Sync now" (sample data):
 
 | Part | What it does | Where |
 |---|---|---|
-| Frontend | the page: project selector, switchboard, batch review, exception request, change history; calls the backend over REST | `plugins/gcp-api-allowlist` |
+| Frontend | the page: project selector, switchboard, batch review, exception request, change history, and the Administration view (exception requests, audit log, catalog); calls the backend over REST | `plugins/gcp-api-allowlist` |
 | Backend | REST routes, scheduled catalog sync, live state of the projects, change requests, health route | `plugins/gcp-api-allowlist-backend` |
 | Node library | the patcher contract and the built-in patchers: tfvars, YAML and JSON lists | `plugins/gcp-api-allowlist-node` |
 | Common library | contracts, permissions and pure engines, used by the other three packages | `plugins/gcp-api-allowlist-common` |
@@ -156,12 +159,12 @@ Both diagrams are generated from code: [docs/diagrams/README.md](docs/diagrams/R
 
 <!-- Kept up to date by `/readme-update` at the end of each lot: one line per lot, state re-read from the issues. -->
 <!-- harness:begin progress -->
-| Lot | Scope | State | Issue / PR |
-|---|---|---|---|
-| LOT-001 | M1 Backend core: catalog contract and loader, engines, patchers, schema, gcp-core wiring | 🟠 in review | #1 |
-| LOT-002 | M2 Self-service UI: project selector, switchboard, batch review, GitOps submission, exceptions | 🔵 in progress | #2 |
-| LOT-003 | M3 Admin governance UI: exception queue, drift scan and remediation, sync status, audit log | ⚪ to do | #3 |
-| LOT-004 | M4 BI, KPIs, CSV exports, OpenAPI, PostgreSQL end-to-end tests | ⚪ to do | #4 |
+| Lot | State | Done | Lots | Issue / PR |
+|---|---|---|---|---|
+| LOT-001 — M1 Backend core | 🟢 shipped | 10/10 | LOT-001 | [#1](https://github.com/gcp-backstage-plugins/backstage-gcp-api-allowlist/issues/1) · [#35](https://github.com/gcp-backstage-plugins/backstage-gcp-api-allowlist/pull/35) |
+| LOT-002 — M2 End-user self-service UI | 🟢 shipped | 6/6 | LOT-002 | [#2](https://github.com/gcp-backstage-plugins/backstage-gcp-api-allowlist/issues/2) · [#101](https://github.com/gcp-backstage-plugins/backstage-gcp-api-allowlist/pull/101) |
+| LOT-003 — M3 Admin governance UI | 🔴 blocked | 3/4 | LOT-003 | [#3](https://github.com/gcp-backstage-plugins/backstage-gcp-api-allowlist/issues/3) · [#102](https://github.com/gcp-backstage-plugins/backstage-gcp-api-allowlist/pull/102) · [#103](https://github.com/gcp-backstage-plugins/backstage-gcp-api-allowlist/pull/103) · [#104](https://github.com/gcp-backstage-plugins/backstage-gcp-api-allowlist/pull/104) · [#108](https://github.com/gcp-backstage-plugins/backstage-gcp-api-allowlist/pull/108) |
+| LOT-004 — M4 BI, KPIs, exports and release readiness | 🔴 blocked | 0/4 | LOT-004 | [#4](https://github.com/gcp-backstage-plugins/backstage-gcp-api-allowlist/issues/4) |
 <!-- harness:end progress -->
 
 States: ⚪ to do · 🔵 in progress · 🟠 in review · 🔴 blocked · 🟢 shipped.

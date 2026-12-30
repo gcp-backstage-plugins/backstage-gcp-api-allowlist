@@ -4,8 +4,9 @@ This playbook is written for a coding agent (or a human) installing the plugin i
 Follow it in order. Every step lists what to **stop and ask** the operator about: never guess a project id, a
 service account, a permission, a repository or a ticket project. Never write a credential in a file, a PR or a log.
 
-> Status: pre-alpha. The backend core (LOT-001) and the self-service UI (LOT-002) are being built
-> ([docs/LOTS.md](docs/LOTS.md)); until they ship, phases 5 and 6 cannot be completed. Shadow mode is the default.
+> Status: pre-alpha. The self-service page and the Administration view (exception requests, audit log, catalog) are
+> built; the scheduled drift scan, KPIs and CSV exports of other tables are not ([docs/LOTS.md](docs/LOTS.md)). Shadow
+> mode is the default.
 
 ## Overview
 

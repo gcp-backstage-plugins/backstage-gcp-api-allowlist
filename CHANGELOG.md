@@ -3,6 +3,20 @@
 For adopters. There is no release yet: you install a commit of `master` (README › Install), so changes are listed by
 the date they reached `master` (UTC). Pending entries are in [changelog.d/](changelog.d/README.md).
 
+## Next
+
+Not at the recommended commit yet; the detail is in [changelog.d/](changelog.d/README.md).
+
+### What to check when you upgrade
+
+- **With `gcpCore.clients.mode` unset or `simulated`, real sending stops**: every change is then a dry run. Set
+  `gcpCore.clients.mode: google` (#21).
+- **Somebody may approve their own exception request**: whoever holds `gcp.apiallowlist.admin.manage`, and the audit
+  log records it. If two people must be involved, do not give one person both sides (#21).
+- **Migrations**: one adds a column, `20261230_004_change_request_applied_real`; to go back, follow
+  [Install from GitHub](HOW_TO_INTEGRATE.md#install-from-github) (#21).
+- The `gcp-core` lines of your `resolutions` move to `a09edd3` with the plugin's (#91).
+
 ## 2026-12-25
 
 ### Added
