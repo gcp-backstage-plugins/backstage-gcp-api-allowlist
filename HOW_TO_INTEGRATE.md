@@ -264,6 +264,9 @@ install: the one of [README › Install](README.md#install), or the one of the p
    the suite whose commits pin different gcp-core commits, use the newest of those gcp-core commits on every gcp-core
    line:
 
+This page describes `master`; the commit the README recommends is older and does not have the Administration view yet,
+and its gcp-core is `dd90eec`, not the `a09edd3` below.
+
 ```json
   "resolutions": {
     "@gcp-backstage/backstage-plugin-gcp-core-common": "git+https://github.com/gcp-backstage-plugins/backstage-gcp-core.git#workspace=@gcp-backstage/backstage-plugin-gcp-core-common&commit=a09edd3227109f207fcc7e72d24ff2f1cf2a8817",

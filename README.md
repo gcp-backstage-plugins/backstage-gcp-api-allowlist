@@ -45,6 +45,9 @@ come from GitHub (nothing is on npm yet), pinned to this commit, the one recomme
 d958bd79f397cf795fb1beb5f515340de5210191
 ```
 
+This page describes `master`; the recommended commit is older and does not have the Administration view (exception
+decisions, audit log, catalog status) yet, and its gcp-core is `dd90eec`.
+
 It is the `<sha>` of [Install from GitHub](HOW_TO_INTEGRATE.md#install-from-github); the whole playbook is
 [HOW_TO_INTEGRATE.md](HOW_TO_INTEGRATE.md). The plugin starts in **shadow mode**: it opens no change request until you switch it
 off.

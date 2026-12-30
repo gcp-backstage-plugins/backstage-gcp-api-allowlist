@@ -113,13 +113,17 @@ const post = (body: object): RequestInit => ({
 
 /**
  * Backstage adds the token before it sends a call: when the session cannot be renewed, the call fails with one of the
- * sign-in errors and nothing leaves the browser.
+ * sign-in errors and nothing leaves the browser. A `ResponseError` can come from any answer: it counts only when its
+ * address is under the sign-in's (`signIn`).
  */
-function sessionNotRenewed(error: unknown) {
+function sessionNotRenewed(error: unknown, signIn: string) {
   if (!(error instanceof Error)) return false;
+  if (error.name === 'ResponseError') {
+    const { response } = error as { response?: { url?: string } };
+    return Boolean(response?.url?.startsWith(`${signIn}/`));
+  }
   return (
     [
-      'ResponseError',
       'PopupRejectedError',
       'PopupClosedError',
       'RejectedError',
@@ -292,7 +296,8 @@ export class GcpApiAllowlistClient implements GcpApiAllowlistApi {
     try {
       return await this.deps.fetchApi.fetch(`${base}/v1${path}`, init);
     } catch (error) {
-      if (!sessionNotRenewed(error)) throw error;
+      const signIn = await this.deps.discoveryApi.getBaseUrl('auth');
+      if (!sessionNotRenewed(error, signIn)) throw error;
       throw new AllowlistApiError(
         'UNAUTHENTICATED',
         'your session could not be renewed, so nothing was sent: reload the page or sign in again',

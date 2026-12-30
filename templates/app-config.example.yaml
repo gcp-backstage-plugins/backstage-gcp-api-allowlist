@@ -45,3 +45,10 @@ gcpApiAllowlist:
     scheduleCron: "0 4 * * *"
     ignoreServices:
       - "example.googleapis.com"
+
+# gcp-core's own section (its HOW_TO_INTEGRATE.md has the rest).
+gcpCore:
+  clients:
+    # google: the real states of the APIs are read. Unset means `simulated`: the states are invented, and nothing is
+    # sent even with shadow mode off.
+    mode: google

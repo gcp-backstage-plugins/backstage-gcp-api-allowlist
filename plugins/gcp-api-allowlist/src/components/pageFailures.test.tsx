@@ -428,9 +428,12 @@ describe('the focus after a Retry that succeeds', () => {
 describe('a call the browser stops for want of a session', () => {
   const named = (name: string, message = 'x') =>
     Object.assign(new Error(message), { name });
+  // What Backstage's ResponseError carries: the answer it was made from, with its address.
+  const answered = (url?: string) =>
+    Object.assign(named('ResponseError'), url ? { response: { url } } : {});
   const client = (error: Error) =>
     new GcpApiAllowlistClient({
-      discoveryApi: { getBaseUrl: async () => 'http://b' },
+      discoveryApi: { getBaseUrl: async id => `http://b/api/${id}` },
       fetchApi: {
         fetch: async () => {
           throw error;
@@ -439,7 +442,10 @@ describe('a call the browser stops for want of a session', () => {
     });
 
   it.each([
-    ['the sign-in of a proxy refused', named('ResponseError')],
+    [
+      'the sign-in of a proxy refused',
+      answered('http://b/api/auth/guest/refresh'),
+    ],
     ['the sign-in window blocked', named('PopupRejectedError')],
     ['the sign-in window closed', named('PopupClosedError')],
     ['the sign-in request refused', named('RejectedError')],
@@ -471,6 +477,13 @@ describe('a call the browser stops for want of a session', () => {
     ['the connection dropped', new TypeError('Failed to fetch')],
     ['the call was cut short', named('AbortError')],
     ['something else failed', new Error('boom')],
+    // Another answer than the sign-in's: what was sent may have arrived.
+    [
+      'an error answer of another address comes back',
+      answered('http://b/api/gcp-api-allowlist/v1/projects'),
+    ],
+    ['an address only looks alike', answered('http://b/api/authz/refresh')],
+    ['an error answer says no address', answered()],
   ])('stays a lost answer when %s', async (_name, error) => {
     const told = await client(error)
       .syncCatalog()
