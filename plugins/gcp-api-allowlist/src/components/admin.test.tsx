@@ -379,6 +379,30 @@ describe('the administration view', () => {
     expect(api.approveException).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ['one’s own', 'admin@example.com', true],
+    ['somebody else’s', 'dev@example.com', false],
+  ])(
+    'says in the rejection of %s request whose it is',
+    async (_name, actorEmail, own) => {
+      open(
+        admin({
+          listExceptions: jest.fn(async () => ({
+            items: [asked('7', { actorEmail })],
+            total: 1,
+          })),
+        }),
+      );
+      fireEvent.click(
+        within(await row()).getByRole('button', { name: /^Reject/ }),
+      );
+      const dialog = await screen.findByRole('dialog');
+      expect(
+        within(dialog).queryByText(/This is your own request/) !== null,
+      ).toBe(own);
+    },
+  );
+
   it('marks a decided request approved by its own requester', async () => {
     open(
       admin({

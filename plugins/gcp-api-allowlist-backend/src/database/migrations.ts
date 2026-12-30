@@ -129,6 +129,19 @@ const MIGRATIONS: Record<string, Knex.Migration> = {
       });
     },
   },
+  // ADR 0007: whether `APPLIED` was seen on real states. Null on earlier rows, which are judged again once.
+  '20261230_004_change_request_applied_real': {
+    async up(knex) {
+      await knex.schema.alterTable('api_change_requests', t => {
+        t.boolean('applied_from_real_state').nullable();
+      });
+    },
+    async down(knex) {
+      await knex.schema.alterTable('api_change_requests', t => {
+        t.dropColumn('applied_from_real_state');
+      });
+    },
+  },
 };
 
 const source: Knex.MigrationSource<string> = {

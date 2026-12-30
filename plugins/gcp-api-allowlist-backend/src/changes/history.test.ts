@@ -294,7 +294,9 @@ describe('createHistoryTracker', () => {
 
   it('does not read the live state when no request is merged', async () => {
     const changes = createMemoryChangeStore();
-    await seed(changes, 'APPLIED');
+    const id = await seed(changes, 'APPLIED');
+    // Already judged on real states: nothing left to read.
+    await changes.update(id, { appliedFromRealState: true, now: NOW });
     const enabledServices = jest.fn(async () => []);
     const tracker = createHistoryTracker({
       changes,
@@ -471,4 +473,70 @@ describe('createHistoryTracker', () => {
       expect(changes.rows[0].pipelineUrl).toBeUndefined();
     },
   );
+});
+
+// ADR 0007: applied is what the live state shows; an earlier version could store it from invented states.
+describe('a request stored as applied before the states were known to be real', () => {
+  async function judged(
+    enabled: string[] | undefined,
+    newer?: 'MERGED' | 'REJECTED',
+  ) {
+    const changes = createMemoryChangeStore();
+    const old = await seed(changes, 'APPLIED', { mrId: '6' });
+    if (newer) await seed(changes, newer, { mrId: '7' });
+    const audit = createInMemoryAuditLog();
+    const tracker = createHistoryTracker({
+      changes,
+      ledger: createMemoryLedger(changes, audit),
+      gitops: provider({}),
+      repository: REPO,
+      logger: mockServices.logger.mock(),
+      now: () => NOW,
+      ...(enabled ? { enabledServices: async () => enabled } : {}),
+    });
+    const items = await tracker.list(PROJECT_A, 50);
+    const item = items.find(i => i.id === old)!;
+    return {
+      status: item.status,
+      item,
+      unjudged: await changes.listUnjudgedApplied(PROJECT_A),
+      audit: audit.entries,
+    };
+  }
+  const contradicted: string[] = [];
+  const shown = async () => {
+    const changes = createMemoryChangeStore();
+    await seed(changes, 'APPLIED');
+    return changes.rows[0].apisToEnable;
+  };
+
+  it('is judged again: merged, not applied, when the project does not show it', async () => {
+    const a = await judged(contradicted);
+    expect(a.status).toBe('MERGED');
+    expect(a.audit).toMatchObject([
+      { details: { from: 'APPLIED', to: 'MERGED' } },
+    ]);
+  });
+
+  it('stays applied when the project shows it, and is not judged a second time', async () => {
+    const a = await judged(await shown());
+    expect(a.status).toBe('APPLIED');
+    expect(a.unjudged).toEqual([]);
+    expect(a.item).not.toHaveProperty('appliedFromRealState');
+    expect(a.audit).toEqual([]);
+  });
+
+  it('is left alone while the states are samples', async () => {
+    const a = await judged(undefined);
+    expect(a.status).toBe('APPLIED');
+    expect(a.unjudged).toHaveLength(1);
+  });
+
+  it('is left alone when a later merged request changed the same API since', async () => {
+    expect((await judged(contradicted, 'MERGED')).status).toBe('APPLIED');
+  });
+
+  it('is judged when the later request on the API was refused', async () => {
+    expect((await judged(contradicted, 'REJECTED')).status).toBe('MERGED');
+  });
 });

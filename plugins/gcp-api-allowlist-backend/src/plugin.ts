@@ -474,8 +474,13 @@ export const gcpApiAllowlistPlugin = createBackendPlugin({
               repository: targetRepoUrl
                 ? repositoryFromUrl(targetRepoUrl)
                 : undefined,
-              enabledServices: projectId =>
-                serviceUsage.listEnabledServices(projectId),
+              // Nothing kept is judged on invented states (ADR 0007).
+              ...(sampleData
+                ? {}
+                : {
+                    enabledServices: (projectId: string) =>
+                      serviceUsage.listEnabledServices(projectId),
+                  }),
               logger,
             }).list,
             shadowMode,
@@ -507,7 +512,11 @@ export const gcpApiAllowlistPlugin = createBackendPlugin({
         );
         logger.info(
           `${GCP_API_ALLOWLIST_PLUGIN_ID} started (shadow mode ${
-            shadowMode ? 'on' : 'off'
+            shadowSwitch ? 'on' : 'off'
+          }${
+            dryRunReason === 'simulated-states'
+              ? ', dry run while the states are simulated'
+              : ''
           }, catalog from ${source.describe()}, patcher ${patcher.id})`,
         );
       },

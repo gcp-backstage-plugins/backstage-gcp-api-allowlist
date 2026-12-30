@@ -289,4 +289,24 @@ describe('AllowlistPage', () => {
       ).not.toBeInTheDocument(),
     );
   });
+
+  it('says in the review why a change will be a dry run', async () => {
+    renderPage(
+      mockApi({
+        listProjects: jest.fn(async () => ({
+          items: [PROJECT_A],
+          shadowMode: true,
+          dryRunReason: 'simulated-states' as const,
+        })),
+      }),
+      `/gcp-api-allowlist?project=${ID_A}`,
+    );
+    fireEvent.click(
+      await screen.findByRole('switch', { name: 'Compute Engine API' }),
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Review changes' }));
+    expect(screen.getByRole('dialog')).toHaveTextContent(
+      'because the states of the APIs are simulated',
+    );
+  });
 });

@@ -30,11 +30,15 @@ type LiveState =
  * refreshed from gcp-core's GitOps provider (merge request state, then pipeline status). A final state read from
  * the provider is stored, so that the request stops blocking its APIs; a provider failure shows `UNKNOWN` and
  * changes nothing. A `MERGED` request becomes `APPLIED` once the live state of the project shows its batch
- * (`enabledServices`, read at most once per list). Nothing runs in the background: requests are refreshed when
- * somebody reads the history.
+ * (`enabledServices`, read at most once per list). An `APPLIED` one stored by an earlier version, which could read
+ * invented states, is judged once on real ones. Nothing runs in the background: requests are refreshed when somebody
+ * reads the history.
  */
 export function createHistoryTracker(options: {
-  changes: Pick<Stores['changes'], 'listByProject' | 'listOpen'>;
+  changes: Pick<
+    Stores['changes'],
+    'listByProject' | 'listOpen' | 'listUnjudgedApplied'
+  >;
   /** Each stored status and its audit entry are written in one transaction. */
   ledger: ChangeLedger;
   gitops: Pick<
@@ -43,7 +47,10 @@ export function createHistoryTracker(options: {
   >;
   /** The IaC repository of the merge requests; without one, open requests are not refreshed. */
   repository?: string;
-  /** The services enabled on a project (Service Usage); without it, `MERGED` stays `MERGED`. */
+  /**
+   * The services really enabled on a project (Service Usage). Left out while the states are samples: nothing is then
+   * judged, `MERGED` stays `MERGED`.
+   */
   enabledServices?: (projectId: string) => Promise<readonly string[]>;
   logger: LoggerService;
   now?: () => Date;
@@ -147,14 +154,32 @@ export function createHistoryTracker(options: {
     };
   }
 
-  /** `MERGED` rows whose batch the live state shows become `APPLIED`; the live state is read once. */
+  /** A later request that may have changed one of the same APIs: the state says nothing of this one any more. */
+  function superseded(item: HistoryItem, items: HistoryItem[]) {
+    const apis = new Set([...item.apisToEnable, ...item.apisToDisable]);
+    return items.some(
+      other =>
+        Number(other.id) > Number(item.id) &&
+        ['MR_OPEN', 'MERGED', 'APPLIED'].includes(other.status) &&
+        [...other.apisToEnable, ...other.apisToDisable].some(a => apis.has(a)),
+    );
+  }
+
+  /**
+   * `MERGED` rows whose batch the live state shows become `APPLIED`; `APPLIED` rows never judged on real states are
+   * confirmed, or go back to `MERGED` (ADR 0007). The live state is read once.
+   */
   async function reconcile(
     projectId: string,
     items: HistoryItem[],
   ): Promise<HistoryItem[]> {
-    if (!options.enabledServices || !items.some(i => i.status === 'MERGED')) {
-      return items;
-    }
+    if (!options.enabledServices) return items;
+    const unjudged = new Set(
+      await options.changes.listUnjudgedApplied(projectId),
+    );
+    const open = (item: HistoryItem) =>
+      item.status === 'MERGED' || unjudged.has(item.id);
+    if (!items.some(open)) return items;
     let enabled: readonly string[];
     try {
       enabled = await options.enabledServices(projectId);
@@ -167,11 +192,31 @@ export function createHistoryTracker(options: {
     }
     const out: HistoryItem[] = [];
     for (const item of items) {
-      if (item.status !== 'MERGED' || !isBatchApplied(item, enabled)) {
+      if (!open(item)) {
         out.push(item);
         continue;
       }
-      const stored = await store(item, { status: 'APPLIED' });
+      const shown = isBatchApplied(item, enabled);
+      if (item.status === 'APPLIED') {
+        if (shown || superseded(item, items)) {
+          await store(item, { appliedFromRealState: true });
+          out.push(item);
+        } else {
+          const stored = await store(item, { status: 'MERGED' });
+          out.push(
+            stored
+              ? { ...item, status: 'MERGED', gitopsStatus: 'MERGED' }
+              : item,
+          );
+        }
+        continue;
+      }
+      const stored =
+        shown &&
+        (await store(item, {
+          status: 'APPLIED',
+          appliedFromRealState: true,
+        }));
       out.push(
         stored ? { ...item, status: 'APPLIED', gitopsStatus: 'APPLIED' } : item,
       );

@@ -7,7 +7,14 @@
   records `ownRequest`, and an approval by its requester is said in the queue and the history. The `403`
   `own-request` is no longer answered (#21).
 
+### Fixed
+
+- A merged request is no longer stored `APPLIED` from simulated states. Requests already `APPLIED` are judged once on
+  real states, and go back to `MERGED` when the project does not show them (#21).
+
 ### To do when you upgrade
+
+- One migration, `20261230_004_change_request_applied_real` (additive; its rollback is in the playbook) (#21).
 
 - **If your merge requests are sent today while `gcpCore.clients.mode` is unset or `simulated`, they stop.** Set
   `gcpCore.clients.mode: google` to read the real states and send again (#21).

@@ -338,6 +338,10 @@ async function start(
           service: `${service}.googleapis.com`,
           justification: 'needed for the test',
         }),
+    decide: (id: string, decision: 'approve' | 'reject', body: object) =>
+      request(server)
+        .post(`${base}/super/exceptions/${id}/${decision}`)
+        .send(body),
     preview: (services: string[], id = ID_A) =>
       request(server)
         .post(`${base}/projects/${id}/changes/preview`)
@@ -1348,5 +1352,69 @@ describeWithPostgres('simulated states with writes on', () => {
     expect(res.body.request.shadow).toBe(false);
     expect(res.body.dryRunReason).toBeUndefined();
     expect(app.forge.opened).toHaveLength(1);
+  });
+});
+
+describeWithPostgres('what invented states are allowed to decide', () => {
+  let app: Awaited<ReturnType<typeof start>> | undefined;
+  afterEach(async () => {
+    await app?.close();
+    app = undefined;
+  });
+  const logger = () => {
+    const mock = mockServices.logger.mock();
+    mock.child.mockReturnValue(mock);
+    return mock;
+  };
+  /** A request merged on the forge, whose API the simulated client shows as enabled. */
+  const merged = (a: Awaited<ReturnType<typeof start>>) => {
+    const now = new Date();
+    return a.knex('api_change_requests').insert({
+      project_id: ID_A,
+      actor_email: 'dev@example.com',
+      kind: 'SELF_SERVICE',
+      apis_enable_json: JSON.stringify(['compute.googleapis.com']),
+      apis_disable_json: '[]',
+      status: 'MERGED',
+      created_at: now,
+      updated_at: now,
+    });
+  };
+
+  it.each([
+    ['simulated: stays merged', true, 'MERGED'],
+    ['real: applied', false, 'APPLIED'],
+  ])('states %s', async (_name, simulatedClients, status) => {
+    app = await start({ simulatedClients });
+    await merged(app);
+    expect((await app.history()).body.items[0].status).toBe(status);
+  });
+
+  it('says at start that nothing is sent, and not that shadow mode is on', async () => {
+    const log = logger();
+    app = await start({ simulatedClients: true, logger: log });
+    expect(log.warn).toHaveBeenCalledWith(
+      expect.stringContaining('nothing is sent although shadow mode is off'),
+    );
+    const started = log.info.mock.calls
+      .map(([line]) => line)
+      .find(line => line.includes('gcp-api-allowlist started'));
+    expect(started).toContain('shadow mode off, dry run');
+    expect(started).not.toContain('shadow mode on');
+  });
+
+  it('says why an approval is a dry run, in its answer and in the audit log, one’s own or not', async () => {
+    app = await start({ simulatedClients: true });
+    const asked = await app.exception('restricted');
+    expect(asked.status).toBe(201);
+    const res = await app.decide(asked.body.request.id, 'approve', {
+      expiresAt: null,
+    });
+    expect(res.body.dryRunReason).toBe('simulated-states');
+    const [entry] = await app.audit('gcp-api-allowlist.exception.approve');
+    expect(entry.details).toMatchObject({
+      dryRunReason: 'simulated-states',
+      ownRequest: true,
+    });
   });
 });

@@ -406,7 +406,12 @@ export function createExceptionDecisions(options: {
           action: `${ACTION}.approve_failed`,
           target: request.projectId,
           dryRun: options.dryRun,
-          details: { requestId: request.id, code, message },
+          details: {
+            requestId: request.id,
+            ownRequest: request.actorEmail === admin,
+            code,
+            message,
+          },
         });
         throw error;
       }
@@ -425,6 +430,8 @@ export function createExceptionDecisions(options: {
           status,
           shadow: dry,
           approvedBy: admin,
+          // Read on real states: a dry run never gets here as applied.
+          ...(status === 'APPLIED' ? { appliedFromRealState: true } : {}),
           ...(opened.branch ? { branch: opened.branch } : {}),
           ...(opened.mrId ? { mrId: opened.mrId } : {}),
           ...(opened.mrUrl ? { mrUrl: opened.mrUrl } : {}),

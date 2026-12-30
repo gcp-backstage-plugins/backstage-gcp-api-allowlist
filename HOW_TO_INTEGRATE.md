@@ -310,6 +310,14 @@ The history then loses what that column held. Run them with
 nothing of the block is done. Fix the cause and run it again, or restore the backup you just took.
 
 ```sql
+-- 20261230_004_change_request_applied_real
+BEGIN;
+ALTER TABLE api_change_requests DROP COLUMN applied_from_real_state;
+DELETE FROM api_allowlist_knex_migrations WHERE name = '20261230_004_change_request_applied_real';
+COMMIT;
+```
+
+```sql
 -- 20261224_003_change_request_auto_merge (auto-merge, #34)
 BEGIN;
 ALTER TABLE api_change_requests DROP COLUMN auto_merge;
@@ -389,6 +397,11 @@ run, and the page, the response (`dryRunReason: "simulated-states"`), the audit 
 merge requests stopped after an upgrade, `gcpCore.clients.mode` is unset or `simulated`: set
 `gcpCore.clients.mode: google` (the backend then reads the real states: give its identity the read access of
 `docs/iam-permissions.md`), restart, and check that the page no longer says "Sample data".
+
+Invented states decide nothing that is kept: a merged request stays `MERGED` until real states show it. A request
+stored `APPLIED` by an earlier version may have been judged on invented ones: once the states are real, each is judged
+again the first time its history is read, and one the project does not show goes back to `MERGED` (audited, `from:
+APPLIED`), unless a later request changed the same API since. So does one that somebody has since undone by hand.
 ## Administration: exception requests
 
 A developer asks for a `restricted` API from their project; a holder of `gcp.apiallowlist.admin.manage` decides, from
