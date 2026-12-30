@@ -18,7 +18,7 @@ Not at the recommended commit yet; the detail is in [changelog.d/](changelog.d/R
 - **Holders of `gcp.apiallowlist.admin.manage` now read addresses** in the audit log, and can export it (#24).
 - **Migrations**: one adds a column, `20261230_004_change_request_applied_real`; to go back, follow
   [Install from GitHub](HOW_TO_INTEGRATE.md#install-from-github) (#21).
-- The `gcp-core` lines of your `resolutions` move to `a09edd3` with the plugin's (#91).
+- The `gcp-core` lines of your `resolutions` move to `ccdc6f6` with the plugin's (#91).
 
 ## 2026-12-25
 
