@@ -1,3 +1,4 @@
+import { isGcpCoreError } from '@gcp-backstage/backstage-plugin-gcp-core-common';
 import type { LoggerService } from '@backstage/backend-plugin-api';
 import {
   GCP_API_ALLOWLIST_PLUGIN_ID,
@@ -15,6 +16,31 @@ import type {
 import type { ChangeLedger } from './ledger';
 
 const HTTPS = /^https:\/\/\S+$/;
+/** Projects whose live state is read at once when a page of requests is judged. */
+const JUDGED_AT_ONCE = 4;
+const JUDGE_TIMEOUT_MS = 5_000;
+/** How long a project that refused its live state is left alone by the queue. */
+const REFUSED_FOR_MS = 60 * 60 * 1000;
+
+/**
+ * Whether a failed read says something of that project only (refused, missing, not accepted), and nothing of the
+ * next one. A time-out, the network, a quota, a server error and a failed sign-in are of everybody.
+ */
+function ofThisProjectOnly(error: unknown) {
+  if (!isGcpCoreError(error)) return false;
+  const { status, rateLimited } = (error.details ?? {}) as {
+    status?: number;
+    rateLimited?: boolean;
+  };
+  if (rateLimited || status === 401 || status === 429) return false;
+  if (['NOT_FOUND', 'FORBIDDEN', 'CONFLICT'].includes(error.code)) return true;
+  return (
+    error.code === 'UPSTREAM_ERROR' &&
+    status !== undefined &&
+    status >= 400 &&
+    status < 500
+  );
+}
 
 type LiveState =
   | 'unavailable'
@@ -37,7 +63,7 @@ type LiveState =
 export function createHistoryTracker(options: {
   changes: Pick<
     Stores['changes'],
-    'listByProject' | 'listOpen' | 'listUnjudgedApplied'
+    'listByProject' | 'listOpen' | 'listUnjudgedApplied' | 'listMergedAfter'
   >;
   /** Each stored status and its audit entry are written in one transaction. */
   ledger: ChangeLedger;
@@ -53,9 +79,13 @@ export function createHistoryTracker(options: {
    */
   enabledServices?: (projectId: string) => Promise<readonly string[]>;
   logger: LoggerService;
+  /** The longest that judging a page of requests waits for the live states. */
+  judgeTimeoutMs?: number;
   now?: () => Date;
 }) {
   const now = options.now ?? (() => new Date());
+  /** Per replica: the projects that refused, and until when the queue does not ask them again. */
+  const refused = new Map<string, number>();
 
   async function live(request: ChangeRequest): Promise<LiveState> {
     const ref = {
@@ -258,22 +288,115 @@ export function createHistoryTracker(options: {
     return reconcile(projectId, items);
   }
 
-  /**
-   * Judges the merged and the never judged applied requests of a project on the states, without asking the forge:
-   * for a view that shows them outside the project's history.
-   */
-  async function confirm(projectId: string): Promise<void> {
-    const requests = await options.changes.listByProject(projectId, 500);
-    await reconcile(
-      projectId,
-      requests.map(r => ({
-        ...r,
-        gitopsStatus: trackChangeRequest(r).display,
-      })),
+  /** Confirms an `APPLIED` request on the live state, or takes it back to `MERGED` (ADR 0007). */
+  async function judgeApplied(
+    item: ChangeRequest,
+    later: ChangeRequest[],
+    enabled: readonly string[],
+  ) {
+    const holds =
+      isBatchApplied(item, enabled) || superseded(item, later, enabled);
+    const stored = await store(
+      item,
+      holds ? { appliedFromRealState: true } : { status: 'MERGED' },
     );
+    return { holds, stored };
   }
 
-  return { list, confirm };
+  /**
+   * Judges the never judged applied requests among `requests`, for a view that shows them outside their project's
+   * history (the administration queue). Only the projects that have one are asked, {@link JUDGED_AT_ONCE} at a
+   * time; the first failure, or the time limit of the page, ends the asking. `unchecked`: the ids left as they were,
+   * not to be shown as checked.
+   */
+  async function judge(
+    requests: ChangeRequest[],
+  ): Promise<{ unchecked: string[] }> {
+    const applied = new Map<string, ChangeRequest[]>();
+    for (const r of requests.filter(q => q.status === 'APPLIED')) {
+      applied.set(r.projectId, [...(applied.get(r.projectId) ?? []), r]);
+    }
+    const todo: Array<[string, ChangeRequest[]]> = [];
+    const unchecked: string[] = [];
+    const leave = (items: ChangeRequest[]) =>
+      unchecked.push(...items.map(i => i.id));
+    for (const [projectId, items] of applied) {
+      const unjudged = new Set(
+        await options.changes.listUnjudgedApplied(projectId),
+      );
+      const left = items.filter(i => unjudged.has(i.id));
+      if (left.length === 0) continue;
+      if ((refused.get(projectId) ?? 0) > now().getTime()) leave(left);
+      else todo.push([projectId, left]);
+    }
+    const read = options.enabledServices;
+    if (!read) {
+      todo.forEach(([, items]) => leave(items));
+      return { unchecked };
+    }
+    const end = Date.now() + (options.judgeTimeoutMs ?? JUDGE_TIMEOUT_MS);
+    /** The live state of a project, or a failure once the page's time is over. */
+    const within = async (projectId: string) => {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const late = new Promise<never>((_, reject) => {
+        timer = setTimeout(
+          () => reject(new Error('timeout')),
+          Math.max(0, end - Date.now()),
+        );
+      });
+      try {
+        return await Promise.race([read(projectId), late]);
+      } finally {
+        clearTimeout(timer);
+      }
+    };
+    let next = 0;
+    let stopped = false;
+    const worker = async () => {
+      while (!stopped && next < todo.length) {
+        const [projectId, items] = todo[next++];
+        let enabled: readonly string[];
+        try {
+          enabled = await within(projectId);
+        } catch (error) {
+          // The error text may name a credential or a URL: it is not logged.
+          leave(items);
+          if (ofThisProjectOnly(error)) {
+            refused.set(projectId, now().getTime() + REFUSED_FOR_MS);
+            options.logger.warn(
+              `Live state of ${projectId} refused: its applied requests are not checked`,
+            );
+            continue;
+          }
+          options.logger.warn(
+            `Live state of ${projectId} unavailable: its applied requests are not checked, and no other project is asked`,
+          );
+          stopped = true;
+          return;
+        }
+        const first = items.reduce((a, b) =>
+          Number(a.id) < Number(b.id) ? a : b,
+        );
+        const later = await options.changes.listMergedAfter(
+          projectId,
+          first.id,
+        );
+        for (const item of items) {
+          const { holds, stored } = await judgeApplied(item, later, enabled);
+          // A demotion that was not written would still read as applied.
+          if (!holds && !stored) leave([item]);
+        }
+      }
+    };
+    await Promise.all(
+      Array.from({ length: Math.min(JUDGED_AT_ONCE, todo.length) }, worker),
+    );
+    todo.slice(next).forEach(([, items]) => leave(items));
+    unchecked.sort((a, b) => Number(a) - Number(b));
+    return { unchecked };
+  }
+
+  return { list, judge };
 }
 
 export type HistoryTracker = ReturnType<typeof createHistoryTracker>;

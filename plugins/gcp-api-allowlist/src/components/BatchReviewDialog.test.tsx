@@ -36,6 +36,7 @@ function renderDialog(
         shadowMode={false}
         onApplied={onApplied}
         onClose={onClose}
+        onLost={jest.fn()}
         {...props}
       />
     </TestApiProvider>,

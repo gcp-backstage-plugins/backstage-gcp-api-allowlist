@@ -9,7 +9,10 @@ import type { ChangeStore } from './submitChanges';
 
 /** In-memory twin of the change-request store, for tests and the local simulator. */
 export function createMemoryChangeStore(): ChangeStore &
-  Pick<Stores['changes'], 'listByProject' | 'listUnjudgedApplied'> & {
+  Pick<
+    Stores['changes'],
+    'listByProject' | 'listUnjudgedApplied' | 'listMergedAfter'
+  > & {
     rows: ChangeRequest[];
   } {
   const judged = new Set<string>();
@@ -44,6 +47,17 @@ export function createMemoryChangeStore(): ChangeStore &
             !judged.has(r.id),
         )
         .map(r => r.id);
+    },
+
+    async listMergedAfter(projectId: string, id: string) {
+      return rows
+        .filter(
+          r =>
+            r.projectId === projectId &&
+            (r.status === 'MERGED' || r.status === 'APPLIED') &&
+            Number(r.id) > Number(id),
+        )
+        .map(r => ({ ...r }));
     },
 
     async update(

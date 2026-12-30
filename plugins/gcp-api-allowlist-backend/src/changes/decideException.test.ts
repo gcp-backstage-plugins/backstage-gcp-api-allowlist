@@ -460,3 +460,27 @@ describe('a decision', () => {
     expect(a.itsm.events).toEqual([]);
   });
 });
+
+describe('the queue while two administrators read it', () => {
+  it('does not mark a request unchecked once it was taken back to MERGED', async () => {
+    const a = await setup();
+    a.changes.rows[0].status = 'APPLIED';
+    const view = a.again({
+      changes: {
+        get: async id => a.changes.rows.find(r => r.id === id),
+        listExceptions: async () => ({
+          items: a.changes.rows.map(r => ({ ...r })),
+          total: 1,
+        }),
+      },
+      // The other view wrote the demotion first: this one finds the row moved on.
+      judgeApplied: async requests => {
+        a.changes.rows[0].status = 'MERGED';
+        return { unchecked: [requests[0].id] };
+      },
+    });
+    const page = await view.list({ decided: true, limit: 20, offset: 0 });
+    expect(page.items[0].status).toBe('MERGED');
+    expect(page).not.toHaveProperty('unchecked');
+  });
+});

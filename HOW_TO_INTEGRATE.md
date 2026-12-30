@@ -402,7 +402,14 @@ Invented states decide nothing that is kept: a merged request stays `MERGED` unt
 stored `APPLIED` by an earlier version may have been judged on invented ones: once the states are real, each is judged
 again the first time its history is read, and one the project does not show goes back to `MERGED` (audited, `from:
 APPLIED`), unless a later request that was merged (`MERGED` or `APPLIED`) asked the opposite for every API that
-differs. So does one that somebody has since undone by hand. The administration queue judges the same way.
+differs. So does one that somebody has since undone by hand.
+
+"Later" is the order in which the requests were **made**, not merged: a request made earlier and merged later does not
+explain anything, and the older one then shows as `MERGED`. The administration queue judges the same way, for the
+requests it shows only: a few projects at a time, up to 5 seconds for the page. A project that refuses or is not found
+(403, 404, 409) is skipped, and the queue does not ask it again for an hour (on each replica, until a restart); a general
+failure (time limit, network, 429, 5xx, sign-in) ends the asking. What it could not check is marked "Applied, not checked on the project" (`unchecked` in the response);
+the project's own history judges it when somebody reads it.
 ## Administration: exception requests
 
 A developer asks for a `restricted` API from their project; a holder of `gcp.apiallowlist.admin.manage` decides, from

@@ -29,6 +29,7 @@ function renderDialog(api = mockApi()) {
         row={VERTEX}
         onRequested={onRequested}
         onClose={onClose}
+        onLost={jest.fn()}
       />
     </TestApiProvider>,
   );

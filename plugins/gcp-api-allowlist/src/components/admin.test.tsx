@@ -403,6 +403,50 @@ describe('the administration view', () => {
     },
   );
 
+  it('says which applied requests could not be checked on their project', async () => {
+    open(
+      admin({
+        listExceptions: jest.fn(async () => ({
+          items: [
+            asked('7', { status: 'APPLIED', approvedBy: 'admin@example.com' }),
+          ],
+          total: 1,
+          unchecked: ['7'],
+        })),
+      }),
+    );
+    expect(await row()).toHaveTextContent(
+      'Applied, not checked on the project',
+    );
+    expect(
+      screen.getByText(/could not be checked on their project/),
+    ).toHaveTextContent(
+      'A project that refused is asked again within the hour (a restart of the backend asks at once).',
+    );
+  });
+
+  it('says that samples cannot be checked, not to come back later', async () => {
+    open(
+      admin({
+        listProjects: jest.fn(async () => ({
+          items: [],
+          shadowMode: true,
+          sampleData: true,
+        })),
+        listExceptions: jest.fn(async () => ({
+          items: [asked('7', { status: 'APPLIED' })],
+          total: 1,
+          unchecked: ['7'],
+        })),
+      }),
+    );
+    await row();
+    expect(
+      await screen.findByText(/cannot be checked while the states are samples/),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/again later/)).not.toBeInTheDocument();
+  });
+
   it('marks a decided request approved by its own requester', async () => {
     open(
       admin({

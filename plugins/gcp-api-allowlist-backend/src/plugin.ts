@@ -459,7 +459,7 @@ export const gcpApiAllowlistPlugin = createBackendPlugin({
                 ).map(row => row.action as string),
             }),
             decisions: createExceptionDecisions({
-              confirmApplied: tracker.confirm,
+              judgeApplied: tracker.judge,
               changes: stores.changes,
               ledger,
               audit,

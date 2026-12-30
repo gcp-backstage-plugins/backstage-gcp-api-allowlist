@@ -1,4 +1,12 @@
-import { ReactNode, useCallback, useEffect, useRef } from 'react';
+import { AllowlistApiError } from '../api/AllowlistClient';
+import { formatUtc } from './formatUtc';
+import {
+  ReactNode,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+} from 'react';
 import {
   Alert,
   Button,
@@ -52,25 +60,43 @@ export function ErrorPanel(props: {
   error?: unknown;
   onRetry?: () => void;
 }) {
+  const box = useRef<HTMLDivElement>(null);
+  // A Retry that succeeds takes the panel away with the focus on it: it goes to what stands there now.
+  useLayoutEffect(() => {
+    const node = box.current;
+    return () => {
+      if (!node?.contains(document.activeElement)) return;
+      const content = node.parentElement;
+      queueMicrotask(() => {
+        const lost =
+          !document.activeElement || document.activeElement === document.body;
+        if (!content?.isConnected || !lost) return;
+        content.tabIndex = -1;
+        content.focus();
+      });
+    };
+  }, []);
   return (
-    <Alert
-      role="alert"
-      status="danger"
-      icon
-      my="2"
-      style={WRAPPED}
-      title={props.title}
-      description={
-        props.error !== undefined ? errorText(props.error) : undefined
-      }
-      customActions={
-        props.onRetry && (
-          <Button variant="secondary" onPress={props.onRetry}>
-            Retry
-          </Button>
-        )
-      }
-    />
+    <div ref={box}>
+      <Alert
+        role="alert"
+        status="danger"
+        icon
+        my="2"
+        style={WRAPPED}
+        title={props.title}
+        description={
+          props.error !== undefined ? errorText(props.error) : undefined
+        }
+        customActions={
+          props.onRetry && (
+            <Button variant="secondary" onPress={props.onRetry}>
+              Retry
+            </Button>
+          )
+        }
+      />
+    </div>
   );
 }
 
@@ -199,5 +225,33 @@ export function Pager(props: {
         Next page
       </Button>
     </Flex>
+  );
+}
+
+/**
+ * Whether what was sent may have been recorded although no answer says so: the connection dropped, or something else
+ * than the backend answered (a gateway). A refusal of the backend is not this: it says what happened.
+ */
+export function outcomeUnknown(error: unknown) {
+  return !(error instanceof AllowlistApiError) || error.code === 'UNAVAILABLE';
+}
+
+/** What was read before a later read failed: kept on the screen, and said so. */
+export function StaleNotice(props: {
+  what: string;
+  readAt: Date;
+  error: unknown;
+  onRetry: () => void;
+}) {
+  return (
+    <ErrorPanel
+      title={`${
+        props.what
+      } could not be read again: shown as read at ${formatUtc(
+        props.readAt.toISOString(),
+      )}.`}
+      error={props.error}
+      onRetry={props.onRetry}
+    />
   );
 }

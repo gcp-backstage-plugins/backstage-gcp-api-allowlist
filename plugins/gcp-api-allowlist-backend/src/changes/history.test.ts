@@ -6,6 +6,7 @@ import {
 import type { GcpGitOpsProvider } from '@gcp-backstage/backstage-plugin-gcp-core-node';
 import { createMemoryChangeStore } from './memoryChanges';
 import { createMemoryLedger } from './ledger';
+import { GcpCoreError } from '@gcp-backstage/backstage-plugin-gcp-core-common';
 import { createHistoryTracker } from './history';
 
 const PROJECT_A = 'proj-a';
@@ -573,7 +574,7 @@ describe('what explains that an old applied request no longer shows', () => {
       logger: mockServices.logger.mock(),
       enabledServices: async () => [],
     });
-    await tracker.confirm(PROJECT_A);
+    await tracker.judge(changes.rows);
     return changes.rows.find(r => r.id === old)!.status;
   }
 
@@ -599,5 +600,257 @@ describe('what explains that an old applied request no longer shows', () => {
       status: 'FAILED',
     }));
     expect(await judge(eight, [{ status: 'MERGED' }])).toBe('APPLIED');
+  });
+});
+
+// #109: the administration queue asks only what it must, a few at once, and never waits for a Google that hangs.
+describe('judging the applied requests of a queue', () => {
+  const X = 'allowed.googleapis.com';
+  const Y = 'other.googleapis.com';
+  type Changes = ReturnType<typeof createMemoryChangeStore>;
+  const add = (
+    changes: Changes,
+    projectId: string,
+    status: 'APPLIED' | 'MERGED',
+    apisToEnable: string[] = [X],
+    apisToDisable: string[] = [],
+  ) =>
+    changes.create({
+      projectId,
+      actorEmail: 'dev@example.com',
+      kind: 'EXCEPTION',
+      apisToEnable,
+      apisToDisable,
+      status,
+      now: NOW,
+    });
+  const trackerOf = (
+    changes: Changes,
+    enabledServices?: (projectId: string) => Promise<readonly string[]>,
+  ) =>
+    createHistoryTracker({
+      changes,
+      ledger: ledgerOf(changes),
+      gitops: provider({}),
+      repository: REPO,
+      logger: mockServices.logger.mock(),
+      judgeTimeoutMs: 100,
+      ...(enabledServices ? { enabledServices } : {}),
+    });
+  async function projects(count: number) {
+    const changes = createMemoryChangeStore();
+    for (let i = 0; i < count; i++) await add(changes, `p-${i}`, 'APPLIED');
+    return changes;
+  }
+
+  it('asks no project that has nothing left to judge, merged requests or not', async () => {
+    const changes = await projects(1);
+    await add(changes, 'p-0', 'MERGED');
+    const enabled = jest.fn(async () => [X]);
+    const tracker = trackerOf(changes, enabled);
+    await tracker.judge(changes.rows);
+    enabled.mockClear();
+    expect(await tracker.judge(changes.rows)).toEqual({ unchecked: [] });
+    expect(enabled).not.toHaveBeenCalled();
+  });
+
+  it('asks a few projects at once, not one after the other nor all together', async () => {
+    const changes = await projects(12);
+    let running = 0;
+    let most = 0;
+    await trackerOf(changes, async () => {
+      most = Math.max(most, ++running);
+      await new Promise(resolve => setTimeout(resolve, 2));
+      running--;
+      return [X];
+    }).judge(changes.rows);
+    expect(most).toBe(4);
+  });
+
+  it('stops asking at the first failure, and says which were not checked', async () => {
+    const changes = await projects(12);
+    const enabled = jest.fn(async () => {
+      throw new Error('down');
+    });
+    const { unchecked } = await trackerOf(changes, enabled).judge(changes.rows);
+    expect(enabled.mock.calls.length).toBeLessThanOrEqual(4);
+    expect(unchecked).toHaveLength(12);
+    expect(changes.rows.every(r => r.status === 'APPLIED')).toBe(true);
+  });
+
+  it('gives up on a Google that hangs, within its time for the whole page', async () => {
+    const changes = await projects(12);
+    const before = Date.now();
+    const { unchecked } = await trackerOf(
+      changes,
+      () => new Promise<never>(() => {}),
+    ).judge(changes.rows);
+    expect(Date.now() - before).toBeLessThan(1_000);
+    expect(unchecked).toHaveLength(12);
+  });
+
+  it('says that nothing was checked while the states are samples', async () => {
+    const changes = await projects(2);
+    expect((await trackerOf(changes).judge(changes.rows)).unchecked).toEqual([
+      '1',
+      '2',
+    ]);
+  });
+
+  it('judges a request however many came after it', async () => {
+    const changes = createMemoryChangeStore();
+    await add(changes, 'p', 'APPLIED');
+    for (let i = 0; i < 600; i++) await add(changes, 'p', 'MERGED', [Y]);
+    const tracker = trackerOf(changes, async () => []);
+    await tracker.judge([changes.rows[0]]);
+    expect(changes.rows[0].status).toBe('MERGED');
+  });
+
+  it.each([
+    ['every API that differs is asked back later', [X, Y], 'APPLIED'],
+    ['one of them is not', [X], 'MERGED'],
+  ])('with several APIs: %s', async (_name, disabledLater, status) => {
+    const changes = createMemoryChangeStore();
+    await add(changes, 'p', 'APPLIED', [X, Y]);
+    await add(changes, 'p', 'MERGED', [], disabledLater);
+    await trackerOf(changes, async () => []).judge([changes.rows[0]]);
+    expect(changes.rows[0].status).toBe(status);
+  });
+
+  it('lets a later enable explain an old disable', async () => {
+    const changes = createMemoryChangeStore();
+    await add(changes, 'p', 'APPLIED', [], [X]);
+    await add(changes, 'p', 'MERGED', [X]);
+    await trackerOf(changes, async () => [X]).judge([changes.rows[0]]);
+    expect(changes.rows[0].status).toBe('APPLIED');
+  });
+});
+
+// A refusal of one project says nothing of the others; only a general failure ends the asking.
+describe('judging a page when some projects cannot be read', () => {
+  const X = 'allowed.googleapis.com';
+  async function page(count: number) {
+    const changes = createMemoryChangeStore();
+    for (let i = 0; i < count; i++) {
+      await changes.create({
+        projectId: `p-${i}`,
+        actorEmail: 'dev@example.com',
+        kind: 'EXCEPTION',
+        apisToEnable: [X],
+        apisToDisable: [],
+        status: 'APPLIED',
+        now: NOW,
+      });
+    }
+    return changes;
+  }
+  let clock = NOW.getTime();
+  const trackerOf = (
+    changes: ReturnType<typeof createMemoryChangeStore>,
+    enabledServices: (projectId: string) => Promise<readonly string[]>,
+    ledger = ledgerOf(changes),
+  ) =>
+    createHistoryTracker({
+      changes,
+      ledger,
+      gitops: provider({}),
+      repository: REPO,
+      logger: mockServices.logger.mock(),
+      enabledServices,
+      judgeTimeoutMs: 100,
+      now: () => new Date(clock),
+    });
+  const firstFour = (error: () => Error) =>
+    jest.fn(async (projectId: string) => {
+      if (Number(projectId.slice(2)) < 4) throw error();
+      return [X];
+    });
+
+  it.each([
+    ['refused (403)', 'FORBIDDEN', { status: 403 }],
+    ['missing (404)', 'NOT_FOUND', { status: 404 }],
+    ['rejected by Google (400)', 'UPSTREAM_ERROR', { status: 400 }],
+    ['in conflict (409)', 'CONFLICT', { status: 409 }],
+  ] as const)(
+    'skips a project that is %s and checks the others',
+    async (_name, code, details) => {
+      const changes = await page(20);
+      const tracker = trackerOf(
+        changes,
+        firstFour(() => new GcpCoreError(code, 'no', details)),
+      );
+      const { unchecked } = await tracker.judge(changes.rows);
+      expect(unchecked).toEqual(['1', '2', '3', '4']);
+    },
+  );
+
+  it.each([
+    ['network or a time-out', 'UPSTREAM_UNAVAILABLE', { network: true }],
+    ['a quota (429)', 'UPSTREAM_UNAVAILABLE', { status: 429 }],
+    ['a server error (503)', 'UPSTREAM_UNAVAILABLE', { status: 503 }],
+    ['the sign-in (401)', 'FORBIDDEN', { status: 401 }],
+    [
+      'a rate limit told as 403',
+      'FORBIDDEN',
+      { status: 403, rateLimited: true },
+    ],
+    ['credentials that cannot be had', 'UNAUTHENTICATED', {}],
+  ] as const)('stops at %s', async (_name, code, details) => {
+    const changes = await page(20);
+    const enabled = jest.fn(async () => {
+      throw new GcpCoreError(code, 'down', details);
+    });
+    const { unchecked } = await trackerOf(changes, enabled).judge(changes.rows);
+    expect(enabled.mock.calls.length).toBeLessThanOrEqual(4);
+    expect(unchecked).toHaveLength(20);
+  });
+
+  it('does not ask a refused project again at each view, and asks it again later', async () => {
+    const changes = await page(2);
+    const enabled = jest.fn(async (projectId: string) => {
+      if (projectId === 'p-0') {
+        throw new GcpCoreError('FORBIDDEN', 'no', { status: 403 });
+      }
+      return [X];
+    });
+    const tracker = trackerOf(changes, enabled);
+    await tracker.judge(changes.rows);
+    enabled.mockClear();
+    expect((await tracker.judge(changes.rows)).unchecked).toEqual(['1']);
+    expect(enabled).not.toHaveBeenCalled();
+    clock += 2 * 60 * 60 * 1000;
+    await tracker.judge(changes.rows);
+    expect(enabled).toHaveBeenCalledWith('p-0');
+  });
+
+  it('starts no other read once the page has failed, though reads in flight go on', async () => {
+    const changes = await page(12);
+    const enabled = jest.fn(async (projectId: string) => {
+      if (projectId === 'p-0') throw new Error('down');
+      await new Promise(resolve => setTimeout(resolve, 10));
+      return [X];
+    });
+    const { unchecked } = await trackerOf(changes, enabled).judge(changes.rows);
+    expect(enabled).toHaveBeenCalledTimes(4);
+    expect(unchecked).toHaveLength(9);
+  });
+
+  it('has one time limit for the page, not one for each read', async () => {
+    const changes = await page(12);
+    const { unchecked } = await trackerOf(changes, async () => {
+      await new Promise(resolve => setTimeout(resolve, 60));
+      return [X];
+    }).judge(changes.rows);
+    expect(unchecked.length).toBeGreaterThanOrEqual(4);
+  });
+
+  it('counts a demotion that could not be written as unchecked', async () => {
+    const changes = await page(1);
+    const tracker = trackerOf(changes, async () => [], {
+      transaction: async () => {
+        throw new Error('database down');
+      },
+    });
+    expect((await tracker.judge(changes.rows)).unchecked).toEqual(['1']);
   });
 });

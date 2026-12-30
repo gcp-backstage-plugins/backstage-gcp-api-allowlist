@@ -9,7 +9,10 @@ import {
 import { TestApiProvider } from '@backstage/test-utils';
 import { MemoryRouter } from 'react-router-dom';
 import type { ChangeRequestView } from '@gcp-backstage/backstage-plugin-gcp-api-allowlist-common';
-import { gcpApiAllowlistApiRef } from '../api/AllowlistClient';
+import {
+  AllowlistApiError,
+  gcpApiAllowlistApiRef,
+} from '../api/AllowlistClient';
 import {
   apisResponse,
   historyItem,
@@ -150,7 +153,7 @@ describe('auto-merge before sending', () => {
       getProjectApis: project({ possible: true }),
       previewChanges: answer(true),
       submitChanges: jest.fn(async () => {
-        throw new Error('the file changed');
+        throw new AllowlistApiError('CONFLICT', 'the file changed', 409);
       }),
     });
     renderPage(api);

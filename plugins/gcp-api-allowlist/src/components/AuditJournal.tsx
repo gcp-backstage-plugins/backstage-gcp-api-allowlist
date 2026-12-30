@@ -23,7 +23,7 @@ import {
 } from '@gcp-backstage/backstage-plugin-gcp-api-allowlist-common';
 import { EmptyState } from '@gcp-backstage/backstage-plugin-gcp-core-react';
 import { gcpApiAllowlistApiRef } from '../api/AllowlistClient';
-import { formatUtc } from './ChangeHistory';
+import { formatUtc } from './formatUtc';
 import {
   DateEntry,
   DateField,
