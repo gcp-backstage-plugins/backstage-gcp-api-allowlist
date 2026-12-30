@@ -182,7 +182,7 @@ def functional(dark):
 
     cat = s.box(rx, 236, rw, 76, "Catalog in Git\nallowed, restricted,\nforbidden, locked", fill="violet", dashed=True, size=18)
     live = s.box(rx, 374, rw, 76, "Google Cloud project\nenabled APIs, read only", fill="teal", dashed=True)
-    exc = s.box(rx, 530, rw, 100, "Exception request\nrecorded as pending;\nno approval screen yet", fill="gray")
+    exc = s.box(rx, 530, rw, 100, "Exception request\nan administrator approves\nit, or rejects it", fill="gray")
     stop = s.box(rx, 680, rw, 76, "Refused\nnothing is sent", fill="red", stroke="stop")
     shadow = s.box(rx, 818, rw, 76, "Shadow mode (default)\ndiff in the audit log only", fill="gray")
 
@@ -224,7 +224,7 @@ def architecture(dark):
     s.arrow([(560, 150), (660, 150)], start=kit, end=app)
 
     pk = s.frame(40, 240, 520, 530, "plugins/")
-    fe = s.box(60, 290, 480, 104, "gcp-api-allowlist (frontend)\nproject selector, switchboard,\nreview, change history", fill="green")
+    fe = s.box(60, 290, 480, 104, "gcp-api-allowlist (frontend)\nproject selector, switchboard,\nreview, history, administration", fill="green")
     be = s.box(60, 460, 480, 104, "gcp-api-allowlist-backend\nREST routes, catalog sync, live\nstate, change requests, health", fill="green")
     s.arrow([(300, 394), (300, 460)], start=fe, end=be)
     s.text(314, 414, "REST API", size=18)

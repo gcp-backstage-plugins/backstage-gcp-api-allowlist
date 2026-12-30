@@ -22,6 +22,7 @@ import {
   request,
 } from '../testing/fixtures';
 import { AllowlistPage } from './AllowlistPage';
+import { outcomeUnknown } from './shared';
 
 jest.setTimeout(20_000);
 
@@ -421,4 +422,90 @@ describe('the focus after a Retry that succeeds', () => {
       );
     },
   );
+});
+
+// The browser could not renew the session: Backstage fails the call before anything leaves.
+describe('a call the browser stops for want of a session', () => {
+  const named = (name: string, message = 'x') =>
+    Object.assign(new Error(message), { name });
+  // What Backstage's ResponseError carries: the answer it was made from, with its address.
+  const answered = (url?: string) =>
+    Object.assign(named('ResponseError'), url ? { response: { url } } : {});
+  const client = (error: Error) =>
+    new GcpApiAllowlistClient({
+      discoveryApi: { getBaseUrl: async id => `http://b/api/${id}` },
+      fetchApi: {
+        fetch: async () => {
+          throw error;
+        },
+      },
+    });
+
+  it.each([
+    [
+      'the sign-in of a proxy refused',
+      answered('http://b/api/auth/guest/refresh'),
+    ],
+    ['the sign-in window blocked', named('PopupRejectedError')],
+    ['the sign-in window closed', named('PopupClosedError')],
+    ['the sign-in request refused', named('RejectedError')],
+    ['the sign-in service unreachable', named('AuthConnectionError')],
+    [
+      'the refresh refused',
+      new Error('Auth refresh request failed, Unauthorized'),
+    ],
+    [
+      'no session left',
+      new Error('No session available. Try reloading your browser page.'),
+    ],
+  ])('is an ended session, not a lost answer: %s', async (_name, error) => {
+    const told = await client(error)
+      .submitChanges(ID_A, {
+        toggles: [{ service: 'compute.googleapis.com', enable: true }],
+      })
+      .catch(e => e);
+    expect(told).toMatchObject({
+      code: 'UNAUTHENTICATED',
+      message: expect.stringMatching(
+        /session could not be renewed.*nothing was sent/,
+      ),
+    });
+    expect(outcomeUnknown(told)).toBe(false);
+  });
+
+  it.each([
+    ['the connection dropped', new TypeError('Failed to fetch')],
+    ['the call was cut short', named('AbortError')],
+    ['something else failed', new Error('boom')],
+    // Another answer than the sign-in's: what was sent may have arrived.
+    [
+      'an error answer of another address comes back',
+      answered('http://b/api/gcp-api-allowlist/v1/projects'),
+    ],
+    ['an address only looks alike', answered('http://b/api/authz/refresh')],
+    ['an error answer says no address', answered()],
+  ])('stays a lost answer when %s', async (_name, error) => {
+    const told = await client(error)
+      .syncCatalog()
+      .catch(e => e);
+    expect(told).toBe(error);
+    expect(outcomeUnknown(told)).toBe(true);
+  });
+});
+
+describe('the title over an answer that could not be read', () => {
+  it.each([
+    [200, 'The projects cannot be loaded'],
+    [502, 'The GCP API allowlist backend cannot be reached'],
+  ])('with HTTP %s', async (status, title) => {
+    open(
+      mockApi({
+        listProjects: jest.fn(async () => {
+          throw new AllowlistApiError('UNAVAILABLE', 'why', status);
+        }),
+      }),
+      '/a',
+    );
+    expect(await screen.findByText(title)).toBeInTheDocument();
+  });
 });

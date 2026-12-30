@@ -249,9 +249,11 @@ export function AllowlistPage() {
       />
     );
   } else if (projects.error !== undefined) {
+    // An answer that could not be read came from somewhere: the backend was reached.
     const unreachable =
       !(projects.error instanceof AllowlistApiError) ||
-      projects.error.code === 'UNAVAILABLE';
+      (projects.error.code === 'UNAVAILABLE' &&
+        !(projects.error.status && projects.error.status < 300));
     body = (
       <ErrorPanel
         title={
