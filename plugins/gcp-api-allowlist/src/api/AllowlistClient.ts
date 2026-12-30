@@ -2,6 +2,8 @@ import { createApiRef } from '@backstage/core-plugin-api';
 import {
   ApiErrorBody,
   ApproveException,
+  AuditFilter,
+  JournalResponse,
   approveExceptionSchema,
   ExceptionDecisionResponse,
   ExceptionQueueResponse,
@@ -45,6 +47,9 @@ export interface GcpApiAllowlistApi {
   getHistory(projectId: string): Promise<HistoryResponse>;
   /** What the user may do beyond their projects. */
   getMe(): Promise<MeResponse>;
+  listAudit(filter: AuditFilter & { page: number }): Promise<JournalResponse>;
+  /** The CSV of every entry that matches. */
+  exportAudit(filter: AuditFilter): Promise<Blob>;
   listExceptions(query: {
     status: 'pending' | 'decided';
     project?: string;
@@ -94,6 +99,31 @@ export interface AllowlistClientDeps {
 }
 
 const JSON_HEADERS = { 'Content-Type': 'application/json' };
+
+const post = (body: object): RequestInit => ({
+  method: 'POST',
+  headers: JSON_HEADERS,
+  body: JSON.stringify(body),
+});
+
+/** The error of a refused call, as the backend tells it. */
+async function refusal(res: Response, body?: unknown) {
+  const told = body ?? (await res.json().catch(() => undefined));
+  const error = (told as Partial<ApiErrorBody> | undefined)?.error;
+  if (error && typeof error.code === 'string') {
+    return new AllowlistApiError(
+      error.code,
+      error.message ?? error.code,
+      res.status,
+      error.details,
+    );
+  }
+  return new AllowlistApiError(
+    'UNAVAILABLE',
+    `the allowlist backend answered HTTP ${res.status}`,
+    res.status,
+  );
+}
 
 /**
  * REST client through Backstage discovery and the authenticated fetch. Request bodies are validated with the
@@ -189,6 +219,17 @@ export class GcpApiAllowlistClient implements GcpApiAllowlistApi {
     return this.decide(id, 'reject', rejectExceptionSchema.safeParse(body));
   }
 
+  // A person is filtered by their address: the filters go in the body, never in the URL.
+  listAudit(filter: AuditFilter & { page: number }): Promise<JournalResponse> {
+    return this.call('/super/audit/search', post(filter));
+  }
+
+  async exportAudit(filter: AuditFilter): Promise<Blob> {
+    const res = await this.send('/super/audit/export', post(filter));
+    if (!res.ok) throw await refusal(res);
+    return res.blob();
+  }
+
   private decide(
     id: string,
     decision: 'approve' | 'reject',
@@ -205,11 +246,15 @@ export class GcpApiAllowlistClient implements GcpApiAllowlistApi {
     );
   }
 
-  private async call<T>(path: string, init?: RequestInit): Promise<T> {
+  private async send(path: string, init?: RequestInit) {
     const base = await this.deps.discoveryApi.getBaseUrl(
       GCP_API_ALLOWLIST_PLUGIN_ID,
     );
-    const res = await this.deps.fetchApi.fetch(`${base}/v1${path}`, init);
+    return this.deps.fetchApi.fetch(`${base}/v1${path}`, init);
+  }
+
+  private async call<T>(path: string, init?: RequestInit): Promise<T> {
+    const res = await this.send(path, init);
     let body: unknown;
     try {
       body = await res.json();
@@ -217,20 +262,7 @@ export class GcpApiAllowlistClient implements GcpApiAllowlistApi {
       body = undefined;
     }
     if (res.ok) return body as T;
-    const error = (body as Partial<ApiErrorBody> | undefined)?.error;
-    if (error && typeof error.code === 'string') {
-      throw new AllowlistApiError(
-        error.code,
-        error.message ?? error.code,
-        res.status,
-        error.details,
-      );
-    }
-    throw new AllowlistApiError(
-      'UNAVAILABLE',
-      `the allowlist backend answered HTTP ${res.status}`,
-      res.status,
-    );
+    throw await refusal(res, body ?? {});
   }
 }
 

@@ -307,6 +307,19 @@ export function createStores(knex: Knex) {
       return row ? toChangeRequest(row) : undefined;
     },
 
+    /** The requests an audit entry can name: by id, or by the branch it wrote. */
+    async findNamed(
+      projects: string[],
+      ids: string[],
+      branches: string[],
+    ): Promise<ChangeRequest[]> {
+      if (projects.length === 0) return [];
+      const rows = await knex('api_change_requests')
+        .whereIn('project_id', projects)
+        .andWhere(q => q.whereIn('id', ids).orWhereIn('branch', branches));
+      return rows.map(toChangeRequest);
+    },
+
     /** Exception requests, pending ones oldest first, decided ones latest first. */
     async listExceptions(query: {
       decided: boolean;

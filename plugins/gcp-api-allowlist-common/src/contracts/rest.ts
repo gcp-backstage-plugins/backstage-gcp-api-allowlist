@@ -304,6 +304,61 @@ export interface ExceptionDecisionResponse {
   repositoryCheck?: RepositoryCheck;
 }
 
+const day = z.iso.date();
+
+/** Filters of the journal (spec §4.3): exact actor, action and project; days are UTC, both included. @public */
+export const auditFilterSchema = z.strictObject({
+  actor: z.string().trim().max(320).optional(),
+  action: z.string().trim().max(128).optional(),
+  project: z.string().trim().max(64).optional(),
+  from: day.optional(),
+  to: day.optional(),
+});
+
+/**
+ * Body of `POST /v1/super/audit/search`: a person is filtered by their address, which never goes in a URL.
+ *
+ * @public
+ */
+export const auditQuerySchema = auditFilterSchema.extend({
+  page: z.coerce.number().int().min(1).max(100_000).default(1),
+  pageSize: z.coerce.number().int().min(1).max(100).default(50),
+});
+
+/** Body of `POST /v1/super/audit/export`. @public */
+export const auditExportSchema = auditFilterSchema.extend({
+  delimiter: z.enum([',', ';']).default(','),
+});
+
+/** @public */
+export type AuditFilter = z.infer<typeof auditFilterSchema>;
+
+/** One line of the journal. @public */
+export interface JournalEntry {
+  id: number;
+  occurredAt: string;
+  actor: string;
+  action: string;
+  project: string;
+  reason?: string;
+  /** Recorded in shadow mode: nothing was sent. */
+  dryRun: boolean;
+  /** `+api` enabled, `-api` disabled. */
+  apis?: string[];
+  outcome?: string;
+  mrUrl?: string;
+  ticketKey?: string;
+  ticketUrl?: string;
+}
+
+/** @public */
+export interface JournalResponse {
+  items: JournalEntry[];
+  total: number;
+  /** The actions the journal holds, to filter by. */
+  actions: string[];
+}
+
 /** Error envelope of every route (SUITE §5). @public */
 export interface ApiErrorBody {
   error: { code: string; message: string; details?: Record<string, unknown> };

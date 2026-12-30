@@ -7,6 +7,8 @@ import {
   DialogBody,
   DialogFooter,
   DialogHeader,
+  Flex,
+  Text,
 } from '@backstage/ui';
 import {
   cssVar,
@@ -164,5 +166,38 @@ export function DateField(props: {
         }}
       />
     </div>
+  );
+}
+
+/** The pages of a table the server pages; nothing for a single page. */
+export function Pager(props: {
+  page: number;
+  total: number;
+  size: number;
+  things: string;
+  onPage: (page: number) => void;
+}) {
+  const pages = Math.max(1, Math.ceil(props.total / props.size));
+  if (pages <= 1) return null;
+  return (
+    <Flex gap="3" align="center" style={{ flexWrap: 'wrap' }}>
+      <Button
+        variant="secondary"
+        isDisabled={props.page <= 1}
+        onPress={() => props.onPage(props.page - 1)}
+      >
+        Previous page
+      </Button>
+      <Text>
+        Page {props.page} of {pages} ({props.total} {props.things})
+      </Text>
+      <Button
+        variant="secondary"
+        isDisabled={props.page >= pages}
+        onPress={() => props.onPage(props.page + 1)}
+      >
+        Next page
+      </Button>
+    </Flex>
   );
 }
