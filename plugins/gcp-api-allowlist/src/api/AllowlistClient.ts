@@ -111,6 +111,24 @@ const post = (body: object): RequestInit => ({
   body: JSON.stringify(body),
 });
 
+/**
+ * Backstage adds the token before it sends a call: when the session cannot be renewed, the call fails with one of the
+ * sign-in errors and nothing leaves the browser.
+ */
+function sessionNotRenewed(error: unknown) {
+  if (!(error instanceof Error)) return false;
+  return (
+    [
+      'ResponseError',
+      'PopupRejectedError',
+      'PopupClosedError',
+      'RejectedError',
+      'AuthConnectionError',
+    ].includes(error.name) ||
+    /^(Auth refresh|No session available)/.test(error.message)
+  );
+}
+
 /** The error of a refused call, as the backend tells it. */
 async function refusal(res: Response, body?: unknown) {
   const told = body ?? (await res.json().catch(() => undefined));
@@ -271,7 +289,16 @@ export class GcpApiAllowlistClient implements GcpApiAllowlistApi {
     const base = await this.deps.discoveryApi.getBaseUrl(
       GCP_API_ALLOWLIST_PLUGIN_ID,
     );
-    return this.deps.fetchApi.fetch(`${base}/v1${path}`, init);
+    try {
+      return await this.deps.fetchApi.fetch(`${base}/v1${path}`, init);
+    } catch (error) {
+      if (!sessionNotRenewed(error)) throw error;
+      throw new AllowlistApiError(
+        'UNAUTHENTICATED',
+        'your session could not be renewed, so nothing was sent: reload the page or sign in again',
+        401,
+      );
+    }
   }
 
   private async call<T>(path: string, init?: RequestInit): Promise<T> {
