@@ -4,6 +4,7 @@ import {
   AutoMergeStatus,
   ChangePreviewResponse,
   diffToggleBatch,
+  DryRunReason,
   GCP_API_ALLOWLIST_PLUGIN_ID,
   LoadedCatalog,
   mergeProjectApis,
@@ -182,6 +183,8 @@ export interface ChangeSubmitterSettings {
   branchPrefix: string;
   /** `gcpApiAllowlist.shadowMode` OR `gcpCore.shadowMode`. */
   shadowMode: boolean;
+  /** Why it is on: kept in the audit log when it is not a switch. */
+  dryRunReason?: DryRunReason;
   /** `gcpApiAllowlist.simulated`: the Git provider is the plugin's own simulator. */
   simulated?: boolean;
   /** `itsm.recordSelfServiceChanges`. */
@@ -697,6 +700,12 @@ export function createChangeSubmitter(options: {
       projectId,
     };
   }
+
+  /** In the audit of a dry run that no switch asked for. */
+  const simulatedStates = () =>
+    settings.dryRunReason === 'simulated-states'
+      ? { dryRunReason: settings.dryRunReason }
+      : {};
 
   /** The branch names of this batch: the first one free in the request records, then the next ones. */
   async function branchNames(
@@ -1250,6 +1259,7 @@ export function createChangeSubmitter(options: {
             ? {
                 fileChange: fileChangeSummary(before, after),
                 repositoryCheck,
+                ...simulatedStates(),
               }
             : {}),
         },
@@ -1618,7 +1628,11 @@ export function createChangeSubmitter(options: {
         apisToEnable: [service],
         apisToDisable: [],
         ...(shadow
-          ? { fileChange: fileChangeSummary(before, after), repositoryCheck }
+          ? {
+              fileChange: fileChangeSummary(before, after),
+              repositoryCheck,
+              ...simulatedStates(),
+            }
           : {}),
       },
       write: open,

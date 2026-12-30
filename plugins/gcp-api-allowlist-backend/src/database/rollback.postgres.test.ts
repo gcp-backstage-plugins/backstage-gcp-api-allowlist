@@ -9,9 +9,11 @@ const PLAYBOOK = path.resolve(__dirname, '../../../../HOW_TO_INTEGRATE.md');
 
 const FIRST = ['20261206_001_init'];
 const SECOND = [...FIRST, '20261207_002_change_request_mr_id'];
+const THIRD = [...SECOND, '20261224_003_change_request_auto_merge'];
 
 describeWithPostgres('rolling the backend back', () => {
   it.each([
+    ['before states were recorded', THIRD],
     ['before auto-merge', SECOND],
     ['before the merge request id', FIRST],
   ])('lets a version from %s start again', async (_name, known) => {
@@ -36,9 +38,9 @@ describeWithPostgres('rolling the backend back', () => {
       const blocks = [
         ...fs.readFileSync(PLAYBOOK, 'utf8').matchAll(/```sql\n([\s\S]*?)```/g),
       ].map(m => m[1]);
-      expect(blocks).toHaveLength(2);
+      expect(blocks).toHaveLength(3);
       // Newest first, down to the last migration the older version knows.
-      for (const block of blocks.slice(0, 3 - known.length)) {
+      for (const block of blocks.slice(0, 4 - known.length)) {
         await knex.raw(block);
       }
 

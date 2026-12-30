@@ -13,6 +13,7 @@ import {
 import {
   ChangeRequestView,
   diffToggleBatch,
+  DryRunReason,
   MergedApiRow,
   MeResponse,
   ProjectApisResponse,
@@ -25,6 +26,7 @@ import {
 } from '../api/AllowlistClient';
 import { AdminView } from './AdminView';
 import { autoMergeText } from './autoMergeText';
+import { dryRunText } from './dryRunText';
 import { BatchReviewDialog } from './BatchReviewDialog';
 import { ChangeHistory } from './ChangeHistory';
 import { ExceptionRequestDialog } from './ExceptionRequestDialog';
@@ -43,6 +45,7 @@ interface Sent {
   request: ChangeRequestView;
   /** A dry run: what reading the Git repository said. */
   repositoryCheck?: RepositoryCheck;
+  dryRunReason?: DryRunReason;
 }
 
 function LastChange(props: Sent) {
@@ -50,8 +53,9 @@ function LastChange(props: Sent) {
   const mr = httpsUrl(request.mrUrl);
   let text: string;
   if (request.shadow) {
-    text =
-      'Dry run: nothing sent. Shadow mode is on: the audit log records the diff that would have been committed.';
+    text = `${dryRunText(
+      props.dryRunReason,
+    )} The audit log records the diff that would have been committed.`;
   } else if (request.status === 'MR_OPEN') {
     text = 'Merge request opened';
   } else if (request.status === 'MERGED' && request.autoMerge) {
@@ -286,7 +290,9 @@ export function AllowlistPage() {
             <Alert
               status="warning"
               icon
-              title="Dry run: nothing sent. Shadow mode is on: changes are recorded in the audit log, no merge request is opened."
+              title={`${dryRunText(
+                projects.response?.dryRunReason,
+              )} Changes are recorded in the audit log, no merge request is opened.`}
             />
           )}
           {body}
@@ -298,6 +304,7 @@ export function AllowlistPage() {
           rows={rows}
           staged={staged}
           shadowMode={shadowMode}
+          dryRunReason={projects.response?.dryRunReason}
           autoMerge={
             apis.response?.status === 'ok' &&
             apis.response.autoMerge !== undefined

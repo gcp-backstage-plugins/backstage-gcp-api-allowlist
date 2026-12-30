@@ -204,6 +204,12 @@ export function ChangeHistory(props: {
                   status={COLOUR[item.gitopsStatus] ?? 'grey'}
                   label={statusLabel(item.gitopsStatus)}
                 />
+                {item.kind === 'EXCEPTION' &&
+                  item.approvedBy === item.actorEmail && (
+                    <Box>
+                      <Text>Approved by its requester</Text>
+                    </Box>
+                  )}
                 {item.kind === 'EXCEPTION' && item.decisionReason && (
                   <Box style={{ ...WRAPPED, maxWidth: '20rem' }}>
                     <Text>Rejected: {item.decisionReason}</Text>

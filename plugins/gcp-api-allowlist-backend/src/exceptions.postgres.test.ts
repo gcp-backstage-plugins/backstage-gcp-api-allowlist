@@ -333,17 +333,65 @@ describeWithPostgres('exception decisions (#21)', () => {
     ).toBe(404);
   });
 
-  // Proposed, pending the operator's decision: nobody decides their own request.
-  it('refuses a decision on one’s own request', async () => {
+  // Operator, on #21: allowed, always an explicit decision, and recorded in the audit log as GCA records it.
+  it('lets a holder of the approval permission decide their own request, and records that it was theirs', async () => {
     const a = await started();
-    const asked = await a.ask(ADMIN);
-    const res = await a.post(
-      `/super/exceptions/${asked.id}/approve`,
+    const own = await a.ask(ADMIN);
+    // Asked by an administrator, it still waits for a decision.
+    expect(own.status).toBe('PENDING_APPROVAL');
+    const approved = await a.post(
+      `/super/exceptions/${own.id}/approve`,
       ADMIN,
       FOR_EVER,
     );
-    expect(res.status).toBe(403);
-    expect(res.body.error.details).toEqual({ reason: 'own-request' });
+    expect(approved.status).toBe(200);
+    expect(await a.audit('gcp-api-allowlist.exception.approve')).toMatchObject([
+      { ownRequest: true },
+    ]);
+    const second = await a.ask(ADMIN);
+    const rejected = await a.post(
+      `/super/exceptions/${second.id}/reject`,
+      ADMIN,
+      { reason: 'Not needed' },
+    );
+    expect(rejected.status).toBe(200);
+    const other = await a.ask(DEV);
+    await a.post(`/super/exceptions/${other.id}/reject`, ADMIN, {
+      reason: 'No',
+    });
+    expect(await a.audit('gcp-api-allowlist.exception.reject')).toMatchObject([
+      { ownRequest: true },
+      { ownRequest: false },
+    ]);
+    const journal = await a.post('/super/audit/search', ADMIN, {
+      action: 'gcp-api-allowlist.exception.approve',
+    });
+    expect(journal.body.items[0].ownRequest).toBe(true);
+    const csv = await a.post('/super/audit/export', ADMIN, {
+      action: 'gcp-api-allowlist.exception.reject',
+    });
+    const [header, ...lines] = csv.text.trim().split('\r\n');
+    expect(header).toContain('Own request');
+    expect(
+      lines.map(l => l.split(',')[header.split(',').indexOf('Own request')]),
+    ).toEqual(['no', 'yes']);
+  });
+
+  // A simulated plugin knows no merge request it did not open: "unreadable", never "closed".
+  it('does not take a merge request its simulator never opened for a closed one', async () => {
+    const a = await started();
+    const asked = await a.ask();
+    await a
+      .knex('api_change_requests')
+      .where({ id: asked.id })
+      .update({ branch: 'change/one', mr_id: '999' });
+    const res = await a.post(`/super/exceptions/${asked.id}/reject`, ADMIN, {
+      reason: 'no',
+    });
+    expect(res.status).toBe(409);
+    expect(res.body.error.details).toEqual({
+      reason: 'merge-request-unreadable',
+    });
   });
 
   // Nothing tested gcp-core's simulated clients: with writes on, they alone make a decision a dry run.
@@ -366,8 +414,10 @@ describeWithPostgres('exception decisions (#21)', () => {
     );
     expect((await a.get('/me', ADMIN)).body.dryRun).toBe(true);
     expect((await a.get('/projects', DEV)).body).toMatchObject({
-      shadowMode: false,
+      // Writes are on, the states are invented: nothing is sent.
+      shadowMode: true,
       sampleData: true,
+      dryRunReason: 'simulated-states',
     });
     // And the decision itself: nothing is sent for it.
     const now = new Date();

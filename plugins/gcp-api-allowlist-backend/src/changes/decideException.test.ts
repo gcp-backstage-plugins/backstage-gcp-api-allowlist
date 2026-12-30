@@ -403,6 +403,31 @@ describe('rejecting a request whose approval failed half way', () => {
 });
 
 describe('a decision', () => {
+  it('records whose request it decided, approved or failed', async () => {
+    const a = await setup();
+    a.gitops.readFileVersion = async () => {
+      throw new Error('down');
+    };
+    await expect(
+      a.decisions.approve('dev@example.com', a.asked.id, { expiresAt: null }),
+    ).rejects.toThrow();
+    await expect(
+      a.decisions.approve(ADMIN, a.asked.id, { expiresAt: null }),
+    ).rejects.toThrow();
+    expect(a.audit.entries.map(e => e.details)).toMatchObject([
+      { ownRequest: true },
+      { ownRequest: false },
+    ]);
+  });
+
+  it('says on an approval that it was somebody else’s request', async () => {
+    const a = await setup();
+    await a.decisions.approve(ADMIN, a.asked.id, { expiresAt: null });
+    expect(
+      a.audit.entries.find(e => e.action.endsWith('.approve'))?.details,
+    ).toMatchObject({ ownRequest: false });
+  });
+
   it('reads the request again once it has the project: decided meanwhile, it is refused', async () => {
     const a = await setup();
     const late = a.again({

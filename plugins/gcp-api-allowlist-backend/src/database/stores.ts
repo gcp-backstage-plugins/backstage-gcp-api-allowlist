@@ -50,7 +50,11 @@ export type ChangeRequestUpdate = Partial<
     | 'itsmTicketUrl'
     | 'shadow'
   >
-> & { now: Date };
+> & {
+  now: Date;
+  /** Kept in the row only, never part of a request as the API gives it. */
+  appliedFromRealState?: boolean;
+};
 
 export interface CatalogAttempt {
   at: Date;
@@ -261,6 +265,7 @@ export function createStores(knex: Knex) {
         ['itsmTicketKey', 'itsm_ticket_key'],
         ['itsmTicketUrl', 'itsm_ticket_url'],
         ['shadow', 'shadow'],
+        ['appliedFromRealState', 'applied_from_real_state'],
       ];
       for (const [key, column] of map) {
         if (update[key] !== undefined) columns[column] = update[key];
@@ -347,6 +352,15 @@ export function createStores(knex: Knex) {
         .limit(query.limit)
         .offset(query.offset);
       return { items: rows.map(toChangeRequest), total: Number(count) };
+    },
+
+    /** The `APPLIED` requests of a project not yet judged on real states. */
+    async listUnjudgedApplied(projectId: string): Promise<string[]> {
+      const rows = await knex('api_change_requests')
+        .where({ project_id: projectId, status: 'APPLIED' })
+        .whereNull('applied_from_real_state')
+        .select('id');
+      return rows.map(row => String(row.id));
     },
 
     async listOpen(projectId: string): Promise<ChangeRequest[]> {

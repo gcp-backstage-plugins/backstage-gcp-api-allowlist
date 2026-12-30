@@ -122,6 +122,8 @@ const versionOf = (content: string) =>
 
 async function start(
   options: {
+    /** `gcpCore.clients.mode` left unset: gcp-core simulates the states. */
+    simulatedClients?: boolean;
     plugin?: Record<string, unknown>;
     gitops?: Record<string, unknown>;
     coreShadow?: boolean;
@@ -215,6 +217,8 @@ async function start(
   const data = {
     gcpCore: {
       shadowMode: options.coreShadow ?? false,
+      // Real states unless a test asks for gcp-core's default, its simulator.
+      ...(options.simulatedClients ? {} : { clients: { mode: 'google' } }),
       gitops: {
         ...(options.noProvider ? {} : { provider: 'gitlab' }),
         autoMerge: { environments: options.environments ?? ['env-a'] },
@@ -334,6 +338,12 @@ async function start(
           service: `${service}.googleapis.com`,
           justification: 'needed for the test',
         }),
+    decide: (id: string, decision: 'approve' | 'reject', body: object) =>
+      request(server)
+        .post(`${base}/super/exceptions/${id}/${decision}`)
+        .send(body),
+    queue: (status: 'pending' | 'decided') =>
+      request(server).get(`${base}/super/exceptions?status=${status}`),
     preview: (services: string[], id = ID_A) =>
       request(server)
         .post(`${base}/projects/${id}/changes/preview`)
@@ -1314,3 +1324,130 @@ describeWithPostgres('what counts as the repository checked (#94)', () => {
     20_000,
   );
 });
+
+// Operator, on #21: simulated states while writes are on block the real sending.
+describeWithPostgres('simulated states with writes on', () => {
+  let app: Awaited<ReturnType<typeof start>> | undefined;
+  afterEach(async () => {
+    await app?.close();
+    app = undefined;
+  });
+
+  it('makes a change a dry run only, and says why on the response and in the audit log', async () => {
+    app = await start({ simulatedClients: true });
+    const res = await app.send(['alpha']);
+    expect(res.status).toBe(201);
+    expect(res.body).toMatchObject({
+      request: { status: 'REJECTED', shadow: true },
+      dryRunReason: 'simulated-states',
+    });
+    expect(app.forge.opened).toEqual([]);
+    expect(
+      (await app.audit('gcp-api-allowlist.change.open')).at(-1)!.details,
+    ).toMatchObject({ dryRunReason: 'simulated-states' });
+    expect((await app.apis()).body.autoMerge).toBeUndefined();
+  });
+
+  it('sends as before with real states', async () => {
+    app = await start();
+    const res = await app.send(['alpha']);
+    expect(res.body.request.shadow).toBe(false);
+    expect(res.body.dryRunReason).toBeUndefined();
+    expect(app.forge.opened).toHaveLength(1);
+  });
+});
+
+describeWithPostgres('what invented states are allowed to decide', () => {
+  let app: Awaited<ReturnType<typeof start>> | undefined;
+  afterEach(async () => {
+    await app?.close();
+    app = undefined;
+  });
+  const logger = () => {
+    const mock = mockServices.logger.mock();
+    mock.child.mockReturnValue(mock);
+    return mock;
+  };
+  /** A request merged on the forge, whose API the simulated client shows as enabled. */
+  const merged = (a: Awaited<ReturnType<typeof start>>) => {
+    const now = new Date();
+    return a.knex('api_change_requests').insert({
+      project_id: ID_A,
+      actor_email: 'dev@example.com',
+      kind: 'SELF_SERVICE',
+      apis_enable_json: JSON.stringify(['compute.googleapis.com']),
+      apis_disable_json: '[]',
+      status: 'MERGED',
+      created_at: now,
+      updated_at: now,
+    });
+  };
+
+  it.each([
+    ['simulated: stays merged', true, 'MERGED'],
+    ['real: applied', false, 'APPLIED'],
+  ])('states %s', async (_name, simulatedClients, status) => {
+    app = await start({ simulatedClients });
+    await merged(app);
+    expect((await app.history()).body.items[0].status).toBe(status);
+  });
+
+  it('says at start that nothing is sent, and not that shadow mode is on', async () => {
+    const log = logger();
+    app = await start({ simulatedClients: true, logger: log });
+    expect(log.warn).toHaveBeenCalledWith(
+      expect.stringContaining('nothing is sent although shadow mode is off'),
+    );
+    const started = log.info.mock.calls
+      .map(([line]) => line)
+      .find(line => line.includes('gcp-api-allowlist started'));
+    expect(started).toContain('shadow mode off, dry run');
+    expect(started).not.toContain('shadow mode on');
+  });
+
+  it('says why an approval is a dry run, in its answer and in the audit log, one’s own or not', async () => {
+    app = await start({ simulatedClients: true });
+    const asked = await app.exception('restricted');
+    expect(asked.status).toBe(201);
+    const res = await app.decide(asked.body.request.id, 'approve', {
+      expiresAt: null,
+    });
+    expect(res.body.dryRunReason).toBe('simulated-states');
+    const [entry] = await app.audit('gcp-api-allowlist.exception.approve');
+    expect(entry.details).toMatchObject({
+      dryRunReason: 'simulated-states',
+      ownRequest: true,
+    });
+  });
+});
+
+describeWithPostgres(
+  'the administration queue and an old applied exception',
+  () => {
+    let app: Awaited<ReturnType<typeof start>> | undefined;
+    afterEach(async () => {
+      await app?.close();
+      app = undefined;
+    });
+
+    it.each([
+      ['real: judged again before it is shown', false, 'MERGED'],
+      ['simulated: left as stored', true, 'APPLIED'],
+    ])('states %s', async (_name, simulatedClients, status) => {
+      app = await start({ simulatedClients });
+      const now = new Date();
+      await app.knex('api_change_requests').insert({
+        project_id: ID_A,
+        actor_email: 'dev@example.com',
+        kind: 'EXCEPTION',
+        apis_enable_json: JSON.stringify(['restricted.googleapis.com']),
+        apis_disable_json: '[]',
+        status: 'APPLIED',
+        created_at: now,
+        updated_at: now,
+      });
+      const res = await app.queue('decided');
+      expect(res.body.items.map((i: any) => i.status)).toEqual([status]);
+    });
+  },
+);

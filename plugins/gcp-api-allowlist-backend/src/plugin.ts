@@ -5,6 +5,7 @@ import {
 import { catalogServiceRef } from '@backstage/plugin-catalog-node';
 import {
   GCP_API_ALLOWLIST_CONFIG_ROOT,
+  DryRunReason,
   GCP_API_ALLOWLIST_PLUGIN_ID,
   gcpApiAllowlistPermissions,
 } from '@gcp-backstage/backstage-plugin-gcp-api-allowlist-common';
@@ -137,7 +138,7 @@ export const gcpApiAllowlistPlugin = createBackendPlugin({
           );
         }
 
-        const shadowMode =
+        const shadowSwitch =
           settings.shadowMode || deps.gcpCore.settings.shadowMode;
         // With shadow mode off, a simulated writer would pretend to open merge requests or tickets: refuse to start.
         const simulatedWriters = [
@@ -154,7 +155,7 @@ export const gcpApiAllowlistPlugin = createBackendPlugin({
             ? ['gcpCore.itsm (simulated mode)']
             : []),
         ];
-        if (!shadowMode && simulatedWriters.length > 0) {
+        if (!shadowSwitch && simulatedWriters.length > 0) {
           throw new Error(
             `Invalid configuration: shadowMode is false but the writes are simulated (${simulatedWriters.join(
               ', ',
@@ -172,6 +173,16 @@ export const gcpApiAllowlistPlugin = createBackendPlugin({
                 ? `${GCP_API_ALLOWLIST_CONFIG_ROOT}.simulated: true`
                 : 'gcpCore.clients.mode: simulated (its default)'
             }`,
+          );
+        }
+        // Writes on over made-up states would change real files from what nobody has seen: nothing is sent.
+        let dryRunReason: DryRunReason | undefined;
+        if (shadowSwitch) dryRunReason = 'shadow-mode';
+        else if (sampleData) dryRunReason = 'simulated-states';
+        const shadowMode = dryRunReason !== undefined;
+        if (dryRunReason === 'simulated-states') {
+          logger.warn(
+            `${GCP_API_ALLOWLIST_PLUGIN_ID}: nothing is sent although shadow mode is off, because the states of the APIs are simulated; set gcpCore.clients.mode: google to send changes`,
           );
         }
         const modes: Record<string, string> = {
@@ -391,6 +402,7 @@ export const gcpApiAllowlistPlugin = createBackendPlugin({
               confirmCatalogs: () => catalogSync.confirm(),
               settings: {
                 ...submitterSettings,
+                ...(dryRunReason ? { dryRunReason } : {}),
                 ...(settings.gitops.autoMergeAllowedTier
                   ? { autoMerge: autoMergeScope }
                   : {}),
@@ -406,6 +418,23 @@ export const gcpApiAllowlistPlugin = createBackendPlugin({
               // Nothing can be sent: nothing to announce.
               preview: async () => ({}),
             };
+
+        const tracker = createHistoryTracker({
+          changes: stores.changes,
+          ledger,
+          gitops,
+          repository: targetRepoUrl
+            ? repositoryFromUrl(targetRepoUrl)
+            : undefined,
+          // Nothing kept is judged on invented states (ADR 0007).
+          ...(sampleData
+            ? {}
+            : {
+                enabledServices: (projectId: string) =>
+                  serviceUsage.listEnabledServices(projectId),
+              }),
+          logger,
+        });
 
         httpRouter.use(
           createApiRouter({
@@ -430,6 +459,7 @@ export const gcpApiAllowlistPlugin = createBackendPlugin({
                 ).map(row => row.action as string),
             }),
             decisions: createExceptionDecisions({
+              confirmApplied: tracker.confirm,
               changes: stores.changes,
               ledger,
               audit,
@@ -444,7 +474,8 @@ export const gcpApiAllowlistPlugin = createBackendPlugin({
               ...(submitterSettings?.requestPageUrl
                 ? { pageUrl: submitterSettings.requestPageUrl }
                 : {}),
-              dryRun: shadowMode || sampleData,
+              dryRun: shadowMode,
+              ...(dryRunReason ? { dryRunReason } : {}),
               logger,
             }),
             exceptions: createExceptionRequester({
@@ -454,18 +485,9 @@ export const gcpApiAllowlistPlugin = createBackendPlugin({
               lock,
               ledger,
             }),
-            history: createHistoryTracker({
-              changes: stores.changes,
-              ledger,
-              gitops,
-              repository: targetRepoUrl
-                ? repositoryFromUrl(targetRepoUrl)
-                : undefined,
-              enabledServices: projectId =>
-                serviceUsage.listEnabledServices(projectId),
-              logger,
-            }).list,
+            history: tracker.list,
             shadowMode,
+            ...(dryRunReason ? { dryRunReason } : {}),
             ...(autoMergeOn
               ? {
                   autoMergePossible: (
@@ -476,6 +498,7 @@ export const gcpApiAllowlistPlugin = createBackendPlugin({
               : {}),
             catalog: () => catalogSync.current(),
             sampleData,
+            ...(dryRunReason ? { dryRunReason } : {}),
             syncCatalog,
             recordSync: (actor, outcome) =>
               audit.append({
@@ -491,7 +514,11 @@ export const gcpApiAllowlistPlugin = createBackendPlugin({
         );
         logger.info(
           `${GCP_API_ALLOWLIST_PLUGIN_ID} started (shadow mode ${
-            shadowMode ? 'on' : 'off'
+            shadowSwitch ? 'on' : 'off'
+          }${
+            dryRunReason === 'simulated-states'
+              ? ', dry run while the states are simulated'
+              : ''
           }, catalog from ${source.describe()}, patcher ${patcher.id})`,
         );
       },

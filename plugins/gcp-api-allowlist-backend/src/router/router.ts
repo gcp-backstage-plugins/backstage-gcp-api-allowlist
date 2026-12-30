@@ -13,6 +13,7 @@ import {
   auditQuerySchema,
   changeBatchRequestSchema,
   exceptionQueueQuerySchema,
+  DryRunReason,
   MeResponse,
   rejectExceptionSchema,
   exceptionRequestSchema,
@@ -78,6 +79,8 @@ export function createApiRouter(options: {
   shadowMode: boolean;
   /** The live states come from a simulator. */
   sampleData?: boolean;
+  /** Why nothing is sent. */
+  dryRunReason?: DryRunReason;
   catalog: () => CatalogSnapshot;
   /** Set when auto-merge is on (#34): whether a change of a project in this environment may merge by itself. */
   autoMergePossible?: (
@@ -142,6 +145,12 @@ export function createApiRouter(options: {
       fn(req, res).catch(next);
     };
 
+  /** Why a change that was recorded and not sent was not: a switch, or made-up states. */
+  const whyDry = (request: { shadow?: boolean }) =>
+    request.shadow && options.dryRunReason
+      ? { dryRunReason: options.dryRunReason }
+      : {};
+
   router.get(
     '/v1/catalog',
     handle(async (req, res) => {
@@ -164,6 +173,7 @@ export function createApiRouter(options: {
         items: await options.reader.listProjectSummaries(user),
         shadowMode: options.shadowMode,
         sampleData: Boolean(options.sampleData),
+        ...(options.dryRunReason ? { dryRunReason: options.dryRunReason } : {}),
       };
       res.json(body);
     }),
@@ -211,7 +221,7 @@ export function createApiRouter(options: {
       const result = await options.submitter.submit(user, id, body.data, {
         mayToggle: true,
       });
-      res.status(201).json(result);
+      res.status(201).json({ ...result, ...whyDry(result.request) });
     }),
   );
 
@@ -268,7 +278,7 @@ export function createApiRouter(options: {
       );
       const body: MeResponse = { admin: ok };
       if (ok) {
-        body.dryRun = options.shadowMode || Boolean(options.sampleData);
+        body.dryRun = options.shadowMode;
         // An administrator the catalog does not name still gets the views.
         body.email = await options.identity.resolve(credentials).then(
           identity => identity.email,
@@ -306,13 +316,12 @@ export function createApiRouter(options: {
       );
       const body = approveExceptionSchema.safeParse(req.body ?? {});
       if (!body.success) throw invalidRequest(body.error);
-      res.json(
-        await options.decisions!.approve(
-          admin.email,
-          String(req.params.id),
-          body.data,
-        ),
+      const answer = await options.decisions!.approve(
+        admin.email,
+        String(req.params.id),
+        body.data,
       );
+      res.json({ ...answer, ...whyDry(answer.request) });
     }),
   );
 

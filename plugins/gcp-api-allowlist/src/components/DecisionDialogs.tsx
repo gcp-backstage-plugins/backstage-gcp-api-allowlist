@@ -29,6 +29,8 @@ import {
 
 interface DecisionProps {
   request: ChangeRequestView;
+  /** Decided by whoever asked: said before it is confirmed. */
+  own?: boolean;
   /** Shadow mode or sample data: nothing leaves the plugin. */
   dryRun?: boolean;
   /** The sentence that says what happened. */
@@ -55,7 +57,7 @@ function useDecision(props: DecisionProps) {
   return { busy, error, send };
 }
 
-function About(props: { request: ChangeRequestView }) {
+function About(props: { request: ChangeRequestView; own?: boolean }) {
   const { request } = props;
   return (
     <Box style={WRAPPED}>
@@ -66,6 +68,11 @@ function About(props: { request: ChangeRequestView }) {
       <Text as="p" style={{ whiteSpace: 'pre-wrap' }}>
         Justification: {request.justification}
       </Text>
+      {props.own && (
+        <Text as="p" weight="bold">
+          This is your own request: the audit log records it as such.
+        </Text>
+      )}
     </Box>
   );
 }
@@ -133,7 +140,7 @@ export function ApproveDialog(props: DecisionProps) {
       }
     >
       <Flex direction="column" gap="2">
-        <About request={props.request} />
+        <About request={props.request} own={props.own} />
         <Text as="p">
           {props.dryRun
             ? 'Shadow mode or sample data: the approval is recorded as a dry run. No merge request, ticket or message leaves, no exception becomes active, and the requester has to ask again once writes are on.'
@@ -222,7 +229,7 @@ export function RejectDialog(props: DecisionProps) {
       }
     >
       <Flex direction="column" gap="2">
-        <About request={props.request} />
+        <About request={props.request} own={props.own} />
         {mrId && (
           <Box style={WRAPPED}>
             <Text as="p">

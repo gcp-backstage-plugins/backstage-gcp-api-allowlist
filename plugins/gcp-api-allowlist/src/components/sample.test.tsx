@@ -40,6 +40,27 @@ describe('sample data', () => {
   });
 });
 
+describe('writes on with simulated states', () => {
+  it('says that nothing is sent and why, not that shadow mode is on', async () => {
+    open(
+      mockApi({
+        listProjects: jest.fn(async () => ({
+          items: [PROJECT_A],
+          shadowMode: true,
+          sampleData: true,
+          dryRunReason: 'simulated-states' as const,
+        })),
+      }),
+    );
+    expect(
+      await screen.findByText(
+        /Dry run: nothing sent, because the states of the APIs are simulated.*gcpCore\.clients\.mode: google/,
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/Shadow mode is on/)).not.toBeInTheDocument();
+  });
+});
+
 describe('on a narrow screen', () => {
   const matchMedia = window.matchMedia;
   afterEach(() => {

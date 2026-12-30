@@ -223,6 +223,7 @@ export function ExceptionQueue(props: { email?: string; dryRun?: boolean }) {
       />
       {decision?.kind === 'approve' && (
         <ApproveDialog
+          own={decision.request.actorEmail === props.email}
           dryRun={props.dryRun}
           request={decision.request}
           onDone={decided}
@@ -231,6 +232,7 @@ export function ExceptionQueue(props: { email?: string; dryRun?: boolean }) {
       )}
       {decision?.kind === 'reject' && (
         <RejectDialog
+          own={decision.request.actorEmail === props.email}
           request={decision.request}
           onDone={decided}
           onClose={() => setDecision(undefined)}
@@ -260,6 +262,11 @@ function Actions(props: {
             {statusLabel(item.status)}, by {item.approvedBy}
           </Text>
         )}
+        {item.approvedBy === item.actorEmail && (
+          <Text as="div" variant="body-small">
+            Approved by its requester
+          </Text>
+        )}
         {item.decisionReason && (
           <Text as="div" variant="body-small">
             {item.decisionReason}
@@ -268,29 +275,25 @@ function Actions(props: {
       </Box>
     );
   }
-  if (props.own) {
-    return (
-      <Box style={{ maxWidth: '14rem' }}>
-        <Text>Your own request: another administrator decides it.</Text>
-      </Box>
-    );
-  }
   const about = `${item.apisToEnable.join(', ')} on ${item.projectId}`;
   return (
-    <Flex gap="2" style={{ flexWrap: 'wrap' }}>
-      <Button
-        aria-label={`Approve ${about}`}
-        onPress={() => props.onDecide('approve')}
-      >
-        Approve
-      </Button>
-      <Button
-        variant="secondary"
-        aria-label={`Reject ${about}`}
-        onPress={() => props.onDecide('reject')}
-      >
-        Reject
-      </Button>
-    </Flex>
+    <Box>
+      {props.own && <Text as="div">Your own request</Text>}
+      <Flex gap="2" style={{ flexWrap: 'wrap' }}>
+        <Button
+          aria-label={`Approve ${about}`}
+          onPress={() => props.onDecide('approve')}
+        >
+          Approve
+        </Button>
+        <Button
+          variant="secondary"
+          aria-label={`Reject ${about}`}
+          onPress={() => props.onDecide('reject')}
+        >
+          Reject
+        </Button>
+      </Flex>
+    </Box>
   );
 }
