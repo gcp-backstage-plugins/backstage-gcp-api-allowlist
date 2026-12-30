@@ -178,7 +178,7 @@ const BY_CODE: Partial<Record<string, keyof typeof SENTENCES>> = {
 /**
  * A refusal of gcp-core's GitOps provider told in plain words, or `undefined` for one that is not known. Only fixed
  * sentences and a path of the repository: the provider's text, which may name a host or quote a token, is never used
- * nor read. The reason is the one gcp-core types (`GitOpsRefusalReason`, a09edd3).
+ * nor read. The reason is the one gcp-core types (`GitOpsRefusalReason`, ccdc6f6).
  */
 export function explainProviderError(error: unknown): GcpCoreError | undefined {
   const details = (error as { details?: ProviderDetails } | undefined)?.details;

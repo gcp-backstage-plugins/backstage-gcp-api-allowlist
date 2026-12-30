@@ -13,6 +13,5 @@
 
 ### To do when you upgrade
 
-- Move the `gcp-core` lines of your `resolutions` to `a09edd3`, `gcp-core-backend` included (#91).
 - A dry run that passed before may now fail: that is what a real send would have met. It does not test write rights
   nor repository rules (`HOW_TO_INTEGRATE.md` › Token rights of the Git provider) (#91).
