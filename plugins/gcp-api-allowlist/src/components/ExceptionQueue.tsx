@@ -24,9 +24,9 @@ import {
 } from '@gcp-backstage/backstage-plugin-gcp-core-react';
 import { gcpApiAllowlistApiRef } from '../api/AllowlistClient';
 import { statusLabel } from '../statusLabels';
-import { formatUtc } from './ChangeHistory';
+import { formatUtc } from './formatUtc';
 import { ApproveDialog, RejectDialog } from './DecisionDialogs';
-import { ErrorPanel, Pager, WRAPPED } from './shared';
+import { ErrorPanel, Pager, StaleNotice, WRAPPED } from './shared';
 
 const PAGE_SIZE = 20;
 
@@ -42,8 +42,17 @@ export function ExceptionQueue(props: { email?: string; dryRun?: boolean }) {
   const [project, setProject] = useState('');
   const [page, setPage] = useState(1);
   const [tick, setTick] = useState(0);
-  const [queue, setQueue] = useState<ExceptionQueueResponse>();
+  // With the view it was read for, and when: a failed read of the same view keeps it on the screen.
+  const [read, setRead] = useState<{
+    view: string;
+    queue: ExceptionQueueResponse;
+    at: Date;
+  }>();
+  const view = `${status}|${project.trim()}|${page}`;
   const [error, setError] = useState<unknown>();
+  // While another page or filter loads, what is shown stays; after a failure, only what was read of this view.
+  const queue =
+    error === undefined || read?.view === view ? read?.queue : undefined;
   const [decision, setDecision] = useState<Decision>();
   const [done, setDone] = useState<string>();
   const reload = useCallback(() => setTick(t => t + 1), []);
@@ -59,7 +68,7 @@ export function ExceptionQueue(props: { email?: string; dryRun?: boolean }) {
       .then(
         response => {
           if (!live) return;
-          setQueue(response);
+          setRead({ view, queue: response, at: new Date() });
           setError(undefined);
         },
         e => live && setError(e),
@@ -67,7 +76,7 @@ export function ExceptionQueue(props: { email?: string; dryRun?: boolean }) {
     return () => {
       live = false;
     };
-  }, [api, status, project, page, tick]);
+  }, [api, status, project, page, tick, view]);
 
   const decided = (text: string) => {
     setDecision(undefined);
@@ -76,7 +85,7 @@ export function ExceptionQueue(props: { email?: string; dryRun?: boolean }) {
   };
 
   let body;
-  if (error !== undefined) {
+  if (error !== undefined && !queue) {
     body = (
       <ErrorPanel
         title="The exception requests cannot be loaded"
@@ -169,6 +178,7 @@ export function ExceptionQueue(props: { email?: string; dryRun?: boolean }) {
                 <Cell>
                   <Actions
                     item={item}
+                    unchecked={queue.unchecked?.includes(item.id)}
                     own={item.actorEmail === props.email}
                     onDecide={kind => setDecision({ kind, request: item })}
                   />
@@ -193,8 +203,8 @@ export function ExceptionQueue(props: { email?: string; dryRun?: boolean }) {
           value={status}
           onChange={key => {
             setStatus(key === 'decided' ? 'decided' : 'pending');
+            setRead(undefined);
             setPage(1);
-            setQueue(undefined);
           }}
           style={{ flex: '1 1 9rem', maxWidth: '14rem' }}
         />
@@ -211,6 +221,20 @@ export function ExceptionQueue(props: { email?: string; dryRun?: boolean }) {
       {done && (
         <Text as="p" role="status">
           {done}
+        </Text>
+      )}
+      {error !== undefined && queue && read && (
+        <StaleNotice
+          what="The exception requests"
+          readAt={read.at}
+          error={error}
+          onRetry={reload}
+        />
+      )}
+      {queue?.unchecked && (
+        <Text as="p" role="status">
+          Some applied requests could not be checked on their project: they are
+          marked. Read this view again later.
         </Text>
       )}
       {body}
@@ -244,6 +268,8 @@ export function ExceptionQueue(props: { email?: string; dryRun?: boolean }) {
 
 function Actions(props: {
   item: ChangeRequestView;
+  /** Shown applied, and not checked on the project. */
+  unchecked?: boolean;
   own: boolean;
   onDecide: (kind: 'approve' | 'reject') => void;
 }) {
@@ -259,7 +285,10 @@ function Actions(props: {
         <StatusChip status={colour} label={label} />
         {!rejected && !item.shadow && (
           <Text as="div" variant="body-small">
-            {statusLabel(item.status)}, by {item.approvedBy}
+            {props.unchecked
+              ? 'Applied, not checked on the project'
+              : statusLabel(item.status)}
+            , by {item.approvedBy}
           </Text>
         )}
         {item.approvedBy === item.actorEmail && (

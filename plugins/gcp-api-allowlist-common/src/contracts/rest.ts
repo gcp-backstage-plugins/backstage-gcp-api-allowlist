@@ -284,6 +284,8 @@ export const exceptionQueueQuerySchema = z.strictObject({
 
 /** @public */
 export interface ExceptionQueueResponse {
+  /** Ids of requests stored `APPLIED` that could not be checked on their project: not to be shown as checked. */
+  unchecked?: string[];
   items: ChangeRequestView[];
   total: number;
 }

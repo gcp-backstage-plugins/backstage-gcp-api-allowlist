@@ -573,7 +573,7 @@ describe('what explains that an old applied request no longer shows', () => {
       logger: mockServices.logger.mock(),
       enabledServices: async () => [],
     });
-    await tracker.confirm(PROJECT_A);
+    await tracker.judge(changes.rows);
     return changes.rows.find(r => r.id === old)!.status;
   }
 
@@ -599,5 +599,128 @@ describe('what explains that an old applied request no longer shows', () => {
       status: 'FAILED',
     }));
     expect(await judge(eight, [{ status: 'MERGED' }])).toBe('APPLIED');
+  });
+});
+
+// #109: the administration queue asks only what it must, a few at once, and never waits for a Google that hangs.
+describe('judging the applied requests of a queue', () => {
+  const X = 'allowed.googleapis.com';
+  const Y = 'other.googleapis.com';
+  type Changes = ReturnType<typeof createMemoryChangeStore>;
+  const add = (
+    changes: Changes,
+    projectId: string,
+    status: 'APPLIED' | 'MERGED',
+    apisToEnable: string[] = [X],
+    apisToDisable: string[] = [],
+  ) =>
+    changes.create({
+      projectId,
+      actorEmail: 'dev@example.com',
+      kind: 'EXCEPTION',
+      apisToEnable,
+      apisToDisable,
+      status,
+      now: NOW,
+    });
+  const trackerOf = (
+    changes: Changes,
+    enabledServices?: (projectId: string) => Promise<readonly string[]>,
+  ) =>
+    createHistoryTracker({
+      changes,
+      ledger: ledgerOf(changes),
+      gitops: provider({}),
+      repository: REPO,
+      logger: mockServices.logger.mock(),
+      judgeTimeoutMs: 100,
+      ...(enabledServices ? { enabledServices } : {}),
+    });
+  async function projects(count: number) {
+    const changes = createMemoryChangeStore();
+    for (let i = 0; i < count; i++) await add(changes, `p-${i}`, 'APPLIED');
+    return changes;
+  }
+
+  it('asks no project that has nothing left to judge, merged requests or not', async () => {
+    const changes = await projects(1);
+    await add(changes, 'p-0', 'MERGED');
+    const enabled = jest.fn(async () => [X]);
+    const tracker = trackerOf(changes, enabled);
+    await tracker.judge(changes.rows);
+    enabled.mockClear();
+    expect(await tracker.judge(changes.rows)).toEqual({ unchecked: [] });
+    expect(enabled).not.toHaveBeenCalled();
+  });
+
+  it('asks a few projects at once, not one after the other nor all together', async () => {
+    const changes = await projects(12);
+    let running = 0;
+    let most = 0;
+    await trackerOf(changes, async () => {
+      most = Math.max(most, ++running);
+      await new Promise(resolve => setTimeout(resolve, 2));
+      running--;
+      return [X];
+    }).judge(changes.rows);
+    expect(most).toBe(4);
+  });
+
+  it('stops asking at the first failure, and says which were not checked', async () => {
+    const changes = await projects(12);
+    const enabled = jest.fn(async () => {
+      throw new Error('down');
+    });
+    const { unchecked } = await trackerOf(changes, enabled).judge(changes.rows);
+    expect(enabled.mock.calls.length).toBeLessThanOrEqual(4);
+    expect(unchecked).toHaveLength(12);
+    expect(changes.rows.every(r => r.status === 'APPLIED')).toBe(true);
+  });
+
+  it('gives up on a Google that hangs, within its time for the whole page', async () => {
+    const changes = await projects(12);
+    const before = Date.now();
+    const { unchecked } = await trackerOf(
+      changes,
+      () => new Promise<never>(() => {}),
+    ).judge(changes.rows);
+    expect(Date.now() - before).toBeLessThan(1_000);
+    expect(unchecked).toHaveLength(12);
+  });
+
+  it('says that nothing was checked while the states are samples', async () => {
+    const changes = await projects(2);
+    expect((await trackerOf(changes).judge(changes.rows)).unchecked).toEqual([
+      '1',
+      '2',
+    ]);
+  });
+
+  it('judges a request however many came after it', async () => {
+    const changes = createMemoryChangeStore();
+    await add(changes, 'p', 'APPLIED');
+    for (let i = 0; i < 600; i++) await add(changes, 'p', 'MERGED', [Y]);
+    const tracker = trackerOf(changes, async () => []);
+    await tracker.judge([changes.rows[0]]);
+    expect(changes.rows[0].status).toBe('MERGED');
+  });
+
+  it.each([
+    ['every API that differs is asked back later', [X, Y], 'APPLIED'],
+    ['one of them is not', [X], 'MERGED'],
+  ])('with several APIs: %s', async (_name, disabledLater, status) => {
+    const changes = createMemoryChangeStore();
+    await add(changes, 'p', 'APPLIED', [X, Y]);
+    await add(changes, 'p', 'MERGED', [], disabledLater);
+    await trackerOf(changes, async () => []).judge([changes.rows[0]]);
+    expect(changes.rows[0].status).toBe(status);
+  });
+
+  it('lets a later enable explain an old disable', async () => {
+    const changes = createMemoryChangeStore();
+    await add(changes, 'p', 'APPLIED', [], [X]);
+    await add(changes, 'p', 'MERGED', [X]);
+    await trackerOf(changes, async () => [X]).judge([changes.rows[0]]);
+    expect(changes.rows[0].status).toBe('APPLIED');
   });
 });

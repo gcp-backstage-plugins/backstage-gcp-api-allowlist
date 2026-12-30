@@ -13,7 +13,7 @@ import {
 import { gcpApiAllowlistApiRef } from '../api/AllowlistClient';
 import { repositoryCheckText } from './repositoryCheckText';
 import { dryRunText } from './dryRunText';
-import { Dialog, ErrorPanel } from './shared';
+import { Dialog, ErrorPanel, outcomeUnknown } from './shared';
 import { StagedToggles, warningText } from './Switchboard';
 
 const REFUSAL_TEXT: Record<BatchRefusalReason, string> = {
@@ -61,6 +61,8 @@ export function BatchReviewDialog(props: {
   /** Auto-merge is on: the server is asked what to announce. Off: nothing is said or sent about it. */
   autoMerge?: boolean;
   onApplied: (result: ChangeSubmitResponse) => void;
+  /** The answer never came: what was sent may have been recorded. */
+  onLost: () => void;
   onClose: () => void;
 }) {
   const api = useApi(gcpApiAllowlistApiRef);
@@ -121,6 +123,10 @@ export function BatchReviewDialog(props: {
       });
       props.onApplied(result);
     } catch (e) {
+      if (outcomeUnknown(e)) {
+        props.onLost();
+        return;
+      }
       setError(e);
       setBusy(false);
       setAttempt(n => n + 1);

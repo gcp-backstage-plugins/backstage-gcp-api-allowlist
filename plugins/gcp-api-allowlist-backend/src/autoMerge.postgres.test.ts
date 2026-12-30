@@ -1432,7 +1432,7 @@ describeWithPostgres(
 
     it.each([
       ['real: judged again before it is shown', false, 'MERGED'],
-      ['simulated: left as stored', true, 'APPLIED'],
+      ['simulated: left as stored, and said unchecked', true, 'APPLIED'],
     ])('states %s', async (_name, simulatedClients, status) => {
       app = await start({ simulatedClients });
       const now = new Date();
@@ -1448,6 +1448,9 @@ describeWithPostgres(
       });
       const res = await app.queue('decided');
       expect(res.body.items.map((i: any) => i.status)).toEqual([status]);
+      expect(res.body.unchecked ?? []).toEqual(
+        simulatedClients ? [res.body.items[0].id] : [],
+      );
     });
   },
 );

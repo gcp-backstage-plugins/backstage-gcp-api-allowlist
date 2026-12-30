@@ -1,3 +1,4 @@
+import { AllowlistApiError } from '../api/AllowlistClient';
 import { act, fireEvent } from '@testing-library/react';
 
 /** A key goes to the focused element, or to the body when nothing has the focus. */
@@ -26,5 +27,8 @@ export async function pressWhilePending(button: HTMLElement, call: jest.Mock) {
   pressKey('Enter');
   fireEvent.click(button);
   expect(call).toHaveBeenCalledTimes(1);
-  await act(async () => fail(new Error('refused')));
+  // A refusal the backend tells: the outcome is known, the dialog stays.
+  await act(async () =>
+    fail(new AllowlistApiError('CONFLICT', 'refused', 409)),
+  );
 }

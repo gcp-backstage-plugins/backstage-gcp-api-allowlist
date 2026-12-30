@@ -403,6 +403,26 @@ describe('the administration view', () => {
     },
   );
 
+  it('says which applied requests could not be checked on their project', async () => {
+    open(
+      admin({
+        listExceptions: jest.fn(async () => ({
+          items: [
+            asked('7', { status: 'APPLIED', approvedBy: 'admin@example.com' }),
+          ],
+          total: 1,
+          unchecked: ['7'],
+        })),
+      }),
+    );
+    expect(await row()).toHaveTextContent(
+      'Applied, not checked on the project',
+    );
+    expect(
+      screen.getByText(/could not be checked on their project/),
+    ).toBeInTheDocument();
+  });
+
   it('marks a decided request approved by its own requester', async () => {
     open(
       admin({

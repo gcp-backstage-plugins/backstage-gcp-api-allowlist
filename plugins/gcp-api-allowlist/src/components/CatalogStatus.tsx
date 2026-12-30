@@ -8,7 +8,7 @@ import type {
 } from '@gcp-backstage/backstage-plugin-gcp-api-allowlist-common';
 import { KpiTile } from '@gcp-backstage/backstage-plugin-gcp-core-react';
 import { gcpApiAllowlistApiRef } from '../api/AllowlistClient';
-import { formatUtc } from './ChangeHistory';
+import { formatUtc } from './formatUtc';
 import { ErrorPanel, WRAPPED } from './shared';
 
 const TIERS: Array<[ApiTier, string]> = [

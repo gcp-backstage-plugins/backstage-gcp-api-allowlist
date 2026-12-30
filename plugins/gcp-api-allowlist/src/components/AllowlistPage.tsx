@@ -32,7 +32,7 @@ import { ChangeHistory } from './ChangeHistory';
 import { ExceptionRequestDialog } from './ExceptionRequestDialog';
 import { ProjectSelector } from './ProjectSelector';
 import { repositoryCheckText } from './repositoryCheckText';
-import { ErrorPanel, httpsUrl, WRAPPED } from './shared';
+import { ErrorPanel, httpsUrl, StaleNotice, WRAPPED } from './shared';
 import { statusLabel } from '../statusLabels';
 import { StagedToggles, Switchboard } from './Switchboard';
 
@@ -113,7 +113,8 @@ function useProjects() {
   const [tick, setTick] = useState(0);
   useEffect(() => {
     let live = true;
-    setState({});
+    // The error stays until the answer: Retry keeps the focus, and is where it was if it fails again.
+    setState(previous => (previous.error === undefined ? {} : previous));
     api.listProjects().then(
       response => live && setState({ response }),
       error => live && setState({ error }),
@@ -130,15 +131,40 @@ function useProjectApis(projectId: string | undefined) {
   const [state, setState] = useState<{
     projectId?: string;
     response?: ProjectApisResponse;
+    readAt?: Date;
     error?: unknown;
   }>({});
   const [tick, setTick] = useState(0);
   useEffect(() => {
     if (!projectId) return undefined;
     let live = true;
+    // A failed read keeps what was read of this project; so does a project that can no longer be read.
+    const failed = (
+      error: unknown,
+      otherwise: ProjectApisResponse | undefined,
+    ) =>
+      setState(previous =>
+        previous.projectId === projectId && previous.response?.status === 'ok'
+          ? { ...previous, error }
+          : {
+              projectId,
+              response: otherwise,
+              error: otherwise ? undefined : error,
+            },
+      );
     api.getProjectApis(projectId).then(
-      response => live && setState({ projectId, response }),
-      error => live && setState({ projectId, error }),
+      response => {
+        if (!live) return;
+        if (response.status === 'unreadable') {
+          failed(
+            new Error(
+              `the backend's service account needs ${response.missingPermission}`,
+            ),
+            response,
+          );
+        } else setState({ projectId, response, readAt: new Date() });
+      },
+      error => live && failed(error, undefined),
     );
     return () => {
       live = false;
@@ -166,12 +192,15 @@ export function AllowlistPage() {
   const [dialog, setDialog] = useState<DialogState>();
   const [lastChange, setLastChange] = useState<Sent>();
   const [historyKey, setHistoryKey] = useState(0);
+  // What was sent whose answer never came.
+  const [lost, setLost] = useState<'change' | 'request'>();
 
   // A batch belongs to one project: selecting another drops it.
   useEffect(() => {
     setStaged({});
     setDialog(undefined);
     setLastChange(undefined);
+    setLost(undefined);
   }, [projectId]);
 
   const rows = useMemo(
@@ -194,11 +223,20 @@ export function AllowlistPage() {
       return next;
     });
 
-  const afterWrite = (sent: Sent) => {
+  const readAgain = () => {
     setDialog(undefined);
-    setLastChange(sent);
     apis.reload();
     setHistoryKey(k => k + 1);
+  };
+  const afterWrite = (sent: Sent) => {
+    setLastChange(sent);
+    setLost(undefined);
+    readAgain();
+  };
+  const afterLost = (what: 'change' | 'request') => {
+    setLastChange(undefined);
+    setLost(what);
+    readAgain();
   };
 
   let body: ReactNode;
@@ -295,6 +333,14 @@ export function AllowlistPage() {
               )} Changes are recorded in the audit log, no merge request is opened.`}
             />
           )}
+          {lost && !administering && (
+            <Alert
+              role="alert"
+              status="warning"
+              icon
+              title={`The answer was lost: it is not known whether your ${lost} was recorded. The project is being read again: look at the change history before sending it again.`}
+            />
+          )}
           {body}
         </Flex>
       </Box>
@@ -313,6 +359,7 @@ export function AllowlistPage() {
             setStaged({});
             afterWrite(result);
           }}
+          onLost={() => afterLost('change')}
           onClose={() => setDialog(undefined)}
         />
       )}
@@ -321,6 +368,7 @@ export function AllowlistPage() {
           projectId={projectId}
           row={dialog.row}
           onRequested={result => afterWrite(result)}
+          onLost={() => afterLost('request')}
           onClose={() => setDialog(undefined)}
         />
       )}
@@ -343,7 +391,7 @@ function ProjectView(props: {
   const { apis, diff } = props;
   const count = Object.keys(props.staged).length;
   let board: ReactNode;
-  if (apis.error !== undefined) {
+  if (apis.error !== undefined && !apis.response) {
     board = (
       <ErrorPanel
         title="The APIs of this project cannot be loaded"
@@ -421,6 +469,14 @@ function ProjectView(props: {
       <Text as="h2" variant="title-small" weight="bold">
         APIs
       </Text>
+      {apis.error !== undefined && apis.response && apis.readAt && (
+        <StaleNotice
+          what="The APIs of this project"
+          readAt={apis.readAt}
+          error={apis.error}
+          onRetry={apis.reload}
+        />
+      )}
       {board}
       <Text as="h2" variant="title-small" weight="bold">
         Change history

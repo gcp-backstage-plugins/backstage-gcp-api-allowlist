@@ -24,6 +24,7 @@ import {
   Dialog,
   ErrorPanel,
   httpsUrl,
+  outcomeUnknown,
   WRAPPED,
 } from './shared';
 
@@ -50,6 +51,13 @@ function useDecision(props: DecisionProps) {
     try {
       props.onDone(words(await call()));
     } catch (e) {
+      if (outcomeUnknown(e)) {
+        // The dialog closes and the queue is read again.
+        props.onDone(
+          'The answer was lost: it is not known whether the decision was recorded. The queue is read again: check the request before deciding again.',
+        );
+        return;
+      }
       setError(e);
       setBusy(false);
     }

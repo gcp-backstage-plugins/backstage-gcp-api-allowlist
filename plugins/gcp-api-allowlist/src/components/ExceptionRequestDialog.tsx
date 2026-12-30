@@ -7,7 +7,7 @@ import {
   MergedApiRow,
 } from '@gcp-backstage/backstage-plugin-gcp-api-allowlist-common';
 import { gcpApiAllowlistApiRef } from '../api/AllowlistClient';
-import { Dialog, ErrorPanel } from './shared';
+import { Dialog, ErrorPanel, outcomeUnknown } from './shared';
 
 /**
  * Exception request for a `restricted` API (spec §4.2 item 5): the catalog's approval guidance, a mandatory
@@ -17,6 +17,8 @@ export function ExceptionRequestDialog(props: {
   projectId: string;
   row: MergedApiRow;
   onRequested: (result: ExceptionSubmitResponse) => void;
+  /** The answer never came: what was sent may have been recorded. */
+  onLost: () => void;
   onClose: () => void;
 }) {
   const api = useApi(gcpApiAllowlistApiRef);
@@ -37,6 +39,10 @@ export function ExceptionRequestDialog(props: {
         }),
       );
     } catch (e) {
+      if (outcomeUnknown(e)) {
+        props.onLost();
+        return;
+      }
       setError(e);
       setBusy(false);
     }

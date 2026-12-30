@@ -363,6 +363,18 @@ export function createStores(knex: Knex) {
       return rows.map(row => String(row.id));
     },
 
+    /** The merged and applied requests of a project made after one: those that can explain what it no longer shows. */
+    async listMergedAfter(
+      projectId: string,
+      id: string,
+    ): Promise<ChangeRequest[]> {
+      const rows = await knex('api_change_requests')
+        .where({ project_id: projectId })
+        .whereIn('status', ['MERGED', 'APPLIED'])
+        .andWhere('id', '>', id);
+      return rows.map(toChangeRequest);
+    },
+
     async listOpen(projectId: string): Promise<ChangeRequest[]> {
       const rows = await knex('api_change_requests')
         .where({ project_id: projectId })
